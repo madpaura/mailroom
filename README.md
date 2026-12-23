@@ -79,6 +79,14 @@ If you do not use Docker, add `-base /mail` to the `ExecStart` line in `~/.confi
 
 Type words, or combine: `from:` `to:` `subject:` `filename:` `in:` `label:` `has:attachment` `is:unread` `is:starred` `before:2024-05-01` `after:` `older_than:1y` `newer_than:7d` `larger:5M` `"exact phrase"` `-without` `one OR two`.
 
+To do the same with new mail automatically, press **Create rule** above the search results or in the search options. The search becomes the rule's conditions, you choose what happens, and "Apply now" runs it on the mail you already have.
+
+## Appearance
+
+Settings, Appearance has the font, theme and background: a colour, one of the pictures that come with Mailroom, or your own. Transparency sets how much of it shows through. Your own picture is stored in the `data` folder.
+
+The fonts are under the SIL Open Font License, see `web/fonts/LICENSE.txt`.
+
 ## Good to know
 
 - All mail and settings are in the `data` folder. To back up, run `docker compose down`, copy the whole folder, then `docker compose up -d`.

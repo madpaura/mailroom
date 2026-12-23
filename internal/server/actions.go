@@ -351,6 +351,12 @@ func (s *Server) account(w http.ResponseWriter, r *http.Request) (any, error) {
 	return map[string]any{"id": ac.ID}, nil
 }
 
+// ruleFrom turns a search into a rule for the editor.
+func (s *Server) ruleFrom(w http.ResponseWriter, r *http.Request) (any, error) {
+	rule, skipped := app.RuleFromSearch(r.URL.Query().Get("q"))
+	return map[string]any{"rule": rule, "skipped": skipped}, nil
+}
+
 func (s *Server) rule(w http.ResponseWriter, r *http.Request) (any, error) {
 	var in struct {
 		Do     string   `json:"do"` // save, delete, run, order

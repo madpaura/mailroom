@@ -1,8 +1,8 @@
 // Settings: look and feel, accounts, rules, Outlook import, labels.
 import { h, icon, btn, $, api, num, size, toast, oops, dialog, sure, ask, fill, add as put } from './util.js';
-import { S, saveSettings, refresh, measure, folderPath, folder, KEYS, look } from './app.js';
+import { S, saveSettings, refresh, measure, folderPath, folder, KEYS, look, backdrop, PICTURES, BLENDS } from './app.js';
 
-const TABS = [['general', 'General', 'gear'], ['accounts', 'Accounts', 'user'], ['rules', 'Rules', 'rule'], ['import', 'Import Outlook files', 'upload'], ['labels', 'Labels', 'label'], ['keys', 'Shortcuts', 'key']];
+const TABS = [['general', 'General', 'gear'], ['looks', 'Appearance', 'image'], ['accounts', 'Accounts', 'user'], ['rules', 'Rules', 'rule'], ['import', 'Import Outlook files', 'upload'], ['labels', 'Labels', 'label'], ['keys', 'Shortcuts', 'key']];
 let box, tab;
 export function openSettings(which = 'general', arg) {
   if (box?.open) { tab(which, arg); return; }
@@ -15,19 +15,45 @@ const again = () => tab(box.querySelector('.sbody').dataset.tab);
 const opt = (label, hint, ctl) => h('div.opt', {}, h('div.grow', {}, h('b', {}, label), hint && h('p', {}, hint)), ctl);
 const pick = (v, items, on) => h('select', { onchange: e => on(e.target.value) }, items.map(([k, t]) => h('option', { value: k, selected: String(v) === String(k) }, t)));
 const tick = (v, on) => h('label.sw', {}, h('input', { type: 'checkbox', checked: v, onchange: e => on(e.target.checked) }), h('span'));
-const VIEW = { general, accounts, rules, import: importer, labels, keys };
+const VIEW = { general, looks, accounts, rules, import: importer, labels, keys };
 
 function general(el) {
   const s = S.set, set = async (p, reload) => { await saveSettings(p); look(); measure(); if (reload) refresh(true); };
   put(el, h('h3', {}, 'General'),
-    opt('Theme', '', pick(s.theme, [['auto', 'Match my system'], ['light', 'Light'], ['dark', 'Dark']], v => set({ theme: v }))),
     opt('Reading pane', 'On narrow windows a message always opens over the list.', pick(s.pane, [['right', 'Beside the list'], ['off', 'Open over the list']], v => set({ pane: v }))),
-    opt('List spacing', '', pick(s.density, [['compact', 'Compact'], ['cozy', 'Normal'], ['roomy', 'Roomy']], v => set({ density: v }))),
     opt('Group mail into conversations', '', tick(s.group, v => set({ group: v }, true))),
     opt('Pictures from the internet', 'Loading them tells the sender when and where you opened the message.', pick(s.images, [['ask', 'Ask before loading'], ['always', 'Always load']], v => set({ images: v }))),
     opt('Undo send', 'How long a message waits before it really leaves.', pick(s.undo, [[0, 'Off'], [5, '5 seconds'], [10, '10 seconds'], [20, '20 seconds'], [30, '30 seconds']], v => set({ undo: +v }))),
     s.trusted.length && opt('Senders whose pictures always load', s.trusted.join(', '), h('button.btn', { type: 'button', onclick: () => { set({ trusted: [] }); again(); } }, 'Forget all')),
     S.boot.password && opt('Sign out everywhere', '', h('button.btn', { type: 'button', onclick: () => api('logout', {}).then(() => location.replace('login.html')).catch(oops) }, 'Sign out')));
+}
+const FONTS = ['Plus Jakarta Sans', 'Outfit', 'Figtree', 'Manrope', 'Space Grotesk', 'Nunito', 'Lexend', 'Sora', 'system'];
+const COLOURS = ['#dbe7ff', '#d9f2e6', '#ffe9d6', '#fbdde7', '#e7defa', '#1f2a44', '#173b3a', '#3a1f3d'];
+function looks(el) {
+  const s = S.set, set = async p => { await saveSettings(p); measure(); again(); };
+  const tile = (v, name, st = {}) => h('button' + (s.bg === v ? '.on' : ''), { type: 'button', title: name, 'aria-label': name, 'aria-pressed': String(s.bg === v), style: v ? { 'background-image': backdrop(v), ...st } : {}, onclick: () => set({ bg: v }) }, v ? '' : 'None');
+  const slide = (k, max, unit) => { const out = h('span.cnt', {}, s[k] + unit); return h('span.row2', {}, out, h('input', { type: 'range', min: '0', max: String(max), value: String(s[k]), 'aria-label': k === 'glass' ? 'Transparency' : 'Soften', oninput: e => { s[k] = +e.target.value; out.textContent = s[k] + unit; look(); }, onchange: () => saveSettings({}) })); };
+  const custom = /^#/.test(s.bg) && !COLOURS.includes(s.bg), own = s.bg.startsWith('own:');
+  put(el, h('h3', {}, 'Appearance'),
+    opt('Theme', '', pick(s.theme, [['auto', 'Match my system'], ['light', 'Light'], ['dark', 'Dark']], v => set({ theme: v }))),
+    opt('List spacing', '', pick(s.density, [['compact', 'Compact'], ['cozy', 'Normal'], ['roomy', 'Roomy']], v => set({ density: v }))),
+    h('h4', {}, 'Font'), h('div.fonts', {}, FONTS.map(f => h('button' + (s.font === f ? '.on' : ''), { type: 'button', 'aria-pressed': String(s.font === f), style: { 'font-family': f === 'system' ? 'system-ui' : `"${f}"` }, onclick: () => set({ font: f }) }, h('b', {}, 'Aa'), f === 'system' ? 'System font' : f))),
+    h('h4', {}, 'Background picture'), h('div.tiles', {}, tile('', 'No background'), Object.entries(PICTURES).map(([k, n]) => tile('pic:' + k, n)), own && tile(s.bg, 'Your picture'),
+      h('label', {}, h('input', { type: 'file', accept: 'image/*', 'aria-label': 'Use your own picture', onchange: e => ownPicture(e.target.files[0]).then(v => v && set({ bg: v })).catch(oops) }), own ? 'Replace…' : 'Your own…')),
+    h('h4', {}, 'Background colour'), h('div.tiles', {}, Object.keys(BLENDS).map(k => tile('blend:' + k, k[0].toUpperCase() + k.slice(1))), COLOURS.map(c => tile(c, 'Colour ' + c)),
+      h('label' + (custom ? '.on' : ''), { style: custom ? { background: s.bg } : {} }, h('input', { type: 'color', value: custom ? s.bg : '#88aadd', 'aria-label': 'Pick any colour', onchange: e => set({ bg: e.target.value }) }), custom ? '' : 'Any colour…')),
+    s.bg && opt('Transparency', 'How much of the background shows through the panels.', slide('glass', 45, '%')),
+    s.bg && !/^(#|blend)/.test(s.bg) && opt('Soften the picture', 'Blurs it, so text stands out more.', slide('soften', 30, ' px')));
+}
+// ownPicture shrinks a picture to screen size in the browser, which also drops its location data, and stores it.
+async function ownPicture(f) {
+  if (!f) return;
+  const b = await createImageBitmap(f).catch(() => { throw new Error('This browser cannot open that picture. Try a JPG or PNG.'); });
+  const k = Math.min(1, 2560 / Math.max(b.width, b.height)), c = h('canvas', { width: Math.round(b.width * k), height: Math.round(b.height * k) });
+  c.getContext('2d').drawImage(b, 0, 0, c.width, c.height);
+  const body = await new Promise(r => c.toBlob(r, 'image/jpeg', .88));
+  await api('background', undefined, { method: 'POST', headers: { 'X-Mailroom': '1' }, body });
+  return 'own:' + Date.now();
 }
 function keys(el) { put(el, h('h3', {}, 'Keyboard shortcuts'), h('div.keys', {}, KEYS.map(([k, t]) => h('div', {}, h('kbd', {}, k), t)))); }
 
@@ -76,12 +102,13 @@ function accountForm(el, a) {
 }
 
 // ---- rules ----
-const FIELD = { from: 'Sender', to: 'Recipient', subject: 'Subject', body: 'Message text', any: 'Sender, subject or text', header: 'Mail headers', files: 'Attachments', size: 'Size (MB)', account: 'Received by' };
-const TEXTOP = { contains: 'contains any of', lacks: 'does not contain', is: 'is exactly', starts: 'starts with', ends: 'ends with', regex: 'matches pattern' };
+const FIELD = { anywhere: 'Anywhere in the message', from: 'Sender', to: 'Recipient', subject: 'Subject', body: 'Message text', any: 'Sender, subject or text', header: 'Mail headers', files: 'Attachments', filename: 'Attachment name', size: 'Size (MB)', account: 'Received by' };
+const TEXTOP = { contains: 'contains any of', lacks: 'does not contain', words: 'has the word or phrase', nowords: 'does not have the word or phrase', is: 'is exactly', starts: 'starts with', ends: 'ends with', regex: 'matches pattern' };
 const DO = { move: 'Move to', label: 'Add label', forward: 'Forward to', read: 'Mark as read', star: 'Star it', important: 'Mark as important', trash: 'Move to Trash', stop: 'Stop checking further rules' };
 const opsFor = f => f === 'files' ? { yes: 'are present', no: 'are absent' } : f === 'size' ? { over: 'is over', under: 'is under' } : f === 'account' ? { is: 'account' } : TEXTOP;
 const say = r => 'If ' + r.conds.map(c => FIELD[c.field].toLowerCase() + ' ' + opsFor(c.field)[c.op] + (c.field === 'files' ? '' : ' "' + (c.field === 'account' ? S.boot.accounts.find(a => a.id == c.value)?.email : c.value) + '"')).join(r.any ? ' or ' : ' and ') + ': ' + r.actions.map(a => DO[a.do].toLowerCase() + (a.do === 'move' ? ' ' + (folder(a.value) ? folderPath(folder(a.value)) : '(deleted folder)') : a.value ? ' ' + a.value : '')).join(', ') + '.';
 function rules(el, from) {
+  if (from?.search) return ruleForm(el, from.rule, from);
   if (from) return ruleForm(el, { id: 0, name: 'Mail from ' + (from.name || from.from), enabled: true, any: false, conds: [{ field: 'from', op: 'contains', value: from.from }], actions: [{ do: 'move', value: '' }] });
   const rs = S.boot.rules, save = r => api('rule', { do: 'save', rule: r }).then(() => refresh()).catch(oops);
   const shift = async (i, d) => { [rs[i], rs[i + d]] = [rs[i + d], rs[i]]; again(); await api('rule', { do: 'order', order: rs.map(r => r.id) }).catch(oops); };
@@ -89,13 +116,13 @@ function rules(el, from) {
     ...rs.map((r, i) => h('div.item', {}, tick(r.enabled, v => { r.enabled = v; save(r); }), h('div.grow', {}, h('b', {}, r.name || 'Unnamed rule'), h('p', {}, say(r))), btn('down', 'Move up', () => shift(i, -1), 'flip' + (i ? '' : ' off')), btn('down', 'Move down', () => shift(i, 1), i < rs.length - 1 ? '' : 'off'), h('button.btn', { type: 'button', onclick: () => ruleForm(el, r) }, 'Edit'))),
     h('button.btn.primary', { type: 'button', onclick: () => ruleForm(el, { id: 0, name: '', enabled: true, any: false, conds: [{ field: 'from', op: 'contains', value: '' }], actions: [{ do: 'move', value: '' }] }) }, 'New rule'));
 }
-function ruleForm(el, r) {
+function ruleForm(el, r, from) {
   r = structuredClone(r);
   const cs = h('div.lines'), as = h('div.lines');
   const sel = (o, v, on) => h('select', { onchange: e => on(e.target.value) }, Object.entries(o).map(([k, t]) => h('option', { value: k, selected: k === v }, t)));
   const draw = () => {
     fill(cs, ...r.conds.map((c, i) => h('div.line', {}, sel(FIELD, c.field, v => { c.field = v; c.op = Object.keys(opsFor(v))[0]; c.value = v === 'account' ? String(S.boot.accounts[0]?.id || '') : ''; draw(); }), sel(opsFor(c.field), c.op, v => { c.op = v; }),
-      c.field === 'account' ? sel(Object.fromEntries(S.boot.accounts.map(a => [a.id, a.email])), c.value, v => { c.value = v; }) : c.field !== 'files' && h('input', { value: c.value, type: c.field === 'size' ? 'number' : 'text', placeholder: c.field === 'size' ? '10' : 'Separate alternatives with commas', 'aria-label': 'Value', oninput: e => { c.value = e.target.value; } }),
+      c.field === 'account' ? sel(Object.fromEntries(S.boot.accounts.map(a => [a.id, a.email])), c.value, v => { c.value = v; }) : c.field !== 'files' && h('input', { value: c.value, type: c.field === 'size' ? 'number' : 'text', placeholder: c.field === 'size' ? '10' : 'Separate alternatives with commas', title: c.op === 'words' || c.op === 'nowords' ? 'Whole words, like search. End with * to match the beginning of a word.' : '', 'aria-label': 'Value', oninput: e => { c.value = e.target.value; } }),
       r.conds.length > 1 && btn('x', 'Remove condition', () => { r.conds.splice(i, 1); draw(); }))), h('button.link', { type: 'button', onclick: () => { r.conds.push({ field: 'subject', op: 'contains', value: '' }); draw(); } }, 'Add condition'));
     fill(as, ...r.actions.map((a, i) => h('div.line', {}, sel(DO, a.do, v => { a.do = v; a.value = ''; draw(); }),
       a.do === 'move' && h('select', { onchange: async e => { if (e.target.value === '+') { const n = await ask('New folder', '', 'Create'); if (n) { const x = await api('folder', { do: 'create', parent: 0, name: n }).catch(oops); await refresh(); if (x) a.value = String(x.id); } draw(); } else a.value = e.target.value; } }, h('option', { value: '' }, 'Choose a folder'), S.boot.folders.filter(f => f.kind !== 'outbox' && f.kind !== 'drafts').map(f => h('option', { value: String(f.id), selected: String(f.id) === a.value }, folderPath(f))), h('option', { value: '+' }, 'New folder…')),
@@ -104,11 +131,11 @@ function ruleForm(el, r) {
       r.actions.some(a => a.do === 'forward') && h('p.note', {}, 'Only mail that arrives from now on is forwarded. Automatic replies and already forwarded mail are left out, so two forwarding mailboxes cannot loop.'));
   };
   draw();
-  const where = h('select', {}, S.boot.folders.filter(f => f.total && !['outbox', 'drafts'].includes(f.kind)).map(f => h('option', { value: String(f.id) }, folderPath(f))));
+  const where = h('select', { 'aria-label': 'Folder' }, h('option', { value: '0', selected: !!from }, 'All received mail'), S.boot.folders.filter(f => f.total && !['outbox', 'drafts'].includes(f.kind)).map(f => h('option', { value: String(f.id) }, folderPath(f))));
   const act = async (e, fn) => { const b = e.currentTarget; b.disabled = true; try { await fn(); } catch (x) { oops(x); } b.disabled = false; };
-  fill(el, h('h3', {}, r.id ? 'Edit rule' : 'New rule'), h('datalist', { id: 'lbls' }, S.boot.labels.map(l => h('option', { value: l.name }))), h('div.form', {}, h('label.fld', {}, h('span', {}, 'Name'), h('input', { value: r.name, oninput: e => { r.name = e.target.value; } })),
+  fill(el, h('h3', {}, r.id ? 'Edit rule' : from ? 'New rule from search' : 'New rule'), from?.skipped.length && h('p.left', {}, 'Left out, because it does not describe new mail: ' + from.skipped.join('  ')), h('datalist', { id: 'lbls' }, S.boot.labels.map(l => h('option', { value: l.name }))), h('div.form', {}, h('label.fld', {}, h('span', {}, 'Name'), h('input', { value: r.name, oninput: e => { r.name = e.target.value; } })),
     h('div.fld', {}, h('span', {}, 'When'), sel({ 0: 'all of these are true', 1: 'any of these is true' }, r.any ? '1' : '0', v => { r.any = v === '1'; })), cs, h('div.fld', {}, h('span', {}, 'Then')), as,
-    where.options.length && h('div.fld', {}, h('span', {}, 'Existing mail'), h('span.line', {}, where, h('button.btn', { type: 'button', onclick: e => act(e, async () => { const x = await api('rule', { do: 'run', rule: r, folder: +where.value }); toast(num(x.count) + ' messages changed.'); refresh(true); }) }, 'Apply now')))),
+    where.options.length > 1 && h('div.fld', {}, h('span', {}, 'Existing mail'), h('span.line', {}, where, h('button.btn', { type: 'button', onclick: e => act(e, async () => { const x = await api('rule', { do: 'run', rule: r, folder: +where.value }); toast(x.count === 1 ? '1 message changed.' : num(x.count) + ' messages changed.'); refresh(true); }) }, 'Apply now')))),
     h('div.row2', {}, h('button.btn.primary', { type: 'button', onclick: e => act(e, async () => { await api('rule', { do: 'save', rule: r }); await refresh(); tab('rules'); }) }, 'Save rule'), h('button.btn', { type: 'button', onclick: () => tab('rules') }, 'Cancel'), h('span.grow'), r.id > 0 && h('button.btn.danger', { type: 'button', onclick: e => act(e, async () => { await api('rule', { do: 'delete', rule: r }); await refresh(); tab('rules'); }) }, 'Delete')));
 }
 

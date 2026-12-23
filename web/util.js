@@ -80,7 +80,7 @@ export function toast(text, action, run, ms = 6000) {
   $('#toast')?.remove();
   const t = h('div', { role: 'status' }, h('span', {}, text), action && h('button', { type: 'button', onclick: () => { t.remove(); run(); } }, action), h('button.tx', { type: 'button', 'aria-label': 'Dismiss', onclick: () => t.remove() }, icon('x', 16)));
   t.id = 'toast';
-  document.body.append(t);
+  ([...document.querySelectorAll('dialog[open]')].pop() || document.body).append(t); // a page behind an open dialog is covered
   const timer = setTimeout(() => t.remove(), ms);
   return () => { clearTimeout(timer); t.remove(); };
 }
@@ -129,7 +129,7 @@ export function dialog(title, body, buttons = [], cls = '') {
   const before = document.activeElement;
   const d = h('dialog' + (cls && '.' + cls), {}, h('header', {}, h('h2', {}, title), btn('x', 'Close', () => d.close())), h('div.dbody', {}, body),
     buttons.length && h('footer', {}, buttons.map(b => h('button.btn' + (b.primary ? '.primary' : '') + (b.danger ? '.danger' : ''), { type: 'button', onclick: async () => { try { if (await b.run?.() !== false) d.close(); } catch (e) { oops(e); } } }, b.text))));
-  d.addEventListener('close', () => { d.remove(); before?.focus?.(); });
+  d.addEventListener('close', () => { const t = $('#toast', d); if (t) document.body.append(t); d.remove(); before?.focus?.(); });
   d.addEventListener('keydown', e => e.stopPropagation());
   document.body.append(d); d.showModal();
   return d;

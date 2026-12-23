@@ -7,14 +7,18 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 
 	"mailroom/internal/mimex"
 	"mailroom/internal/store"
 )
 
 type Cond struct {
-	Field string `json:"field"` // from, to, subject, body, header, any, files, size, account
-	Op    string `json:"op"`    // contains, lacks, is, starts, ends, regex, yes, no, over, under
+	Field string `json:"field"` // from, to, subject, body, header, any, anywhere, filename, files, size, account
+	Op    string `json:"op"`    // contains, lacks, words, nowords, is, starts, ends, regex, yes, no, over, under
 	Value string `json:"value"` // several alternatives may be separated by commas
 }
 
@@ -66,7 +70,59 @@ func (a *App) SaveRule(r *Rule) error {
 	})
 }
 
+// foldWords reduces text to its words the way the search index does: lower case,
+// no accents, single spaces between words and one at each end.
+func foldWords(s string) string {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			s = norm.NFD.String(s)
+			break
+		}
+	}
+	var b strings.Builder
+	b.Grow(len(s) + 2)
+	b.WriteByte(' ')
+	gap := false
+	for _, r := range s {
+		switch {
+		case unicode.Is(unicode.Mn, r):
+		case unicode.IsLetter(r) || unicode.IsNumber(r):
+			if gap && b.Len() > 1 {
+				b.WriteByte(' ')
+			}
+			gap = false
+			b.WriteRune(unicode.ToLower(r))
+		default:
+			gap = true
+		}
+	}
+	b.WriteByte(' ')
+	return b.String()
+}
+
+// hasWords looks for whole words or phrases, as search does. want may list
+// alternatives with commas; a final * matches the beginning of a word.
+func hasWords(have, want string) bool {
+	have = foldWords(have)
+	for _, w := range strings.Split(want, ",") {
+		f := foldWords(w)
+		if strings.TrimSpace(f) == "" {
+			continue
+		}
+		if strings.HasSuffix(strings.TrimSpace(w), "*") {
+			f = strings.TrimSuffix(f, " ")
+		}
+		if strings.Contains(have, f) {
+			return true
+		}
+	}
+	return false
+}
+
 func match(op, have, want string) bool {
+	if op == "words" || op == "nowords" {
+		return hasWords(have, want) == (op == "words")
+	}
 	if op == "regex" {
 		re, err := regexp.Compile("(?i)" + want)
 		return err == nil && re.MatchString(have)
@@ -93,22 +149,43 @@ func match(op, have, want string) bool {
 
 func (c Cond) test(in *store.Incoming) bool {
 	people := func(ps ...store.Person) bool {
-		if c.Op == "lacks" {
+		if c.Op == "lacks" || c.Op == "nowords" {
 			for _, p := range ps {
-				if !match("lacks", p.Name+" "+p.Email, c.Value) {
+				if !match(c.Op, p.Name+" "+p.Email, c.Value) {
 					return false
 				}
 			}
 			return true
 		}
 		for _, p := range ps {
-			if match(c.Op, p.Email, c.Value) || match(c.Op, p.Name, c.Value) || (c.Op == "contains" && match(c.Op, p.Name+" "+p.Email, c.Value)) {
+			if match(c.Op, p.Email, c.Value) || match(c.Op, p.Name, c.Value) || ((c.Op == "contains" || c.Op == "words") && match(c.Op, p.Name+" "+p.Email, c.Value)) {
 				return true
 			}
 		}
 		return false
 	}
 	switch c.Field {
+	case "anywhere", "filename":
+		var ps []string
+		for _, f := range in.Files {
+			if !f.Inline {
+				ps = append(ps, f.Name)
+			}
+		}
+		if c.Field == "anywhere" {
+			ps = append(ps, in.Subject, in.From.Name+" "+in.From.Email, in.Plain)
+			for _, p := range in.To {
+				ps = append(ps, p.Name+" "+p.Email)
+			}
+		}
+		// A negative condition must hold for every part, a positive one for any.
+		neg := c.Op == "lacks" || c.Op == "nowords"
+		for _, p := range ps {
+			if match(c.Op, p, c.Value) != neg {
+				return !neg
+			}
+		}
+		return neg
 	case "from":
 		return people(in.From)
 	case "to":
@@ -239,15 +316,20 @@ func (a *App) autoForward(ac *Account, f forward, in *store.Incoming, m *mimex.M
 var fwdDay string
 var fwdCount int
 
-// RunRule applies one rule to mail already stored in a folder. It never forwards.
+// RunRule applies one rule to mail already stored in a folder, or with folder 0
+// to all received mail outside Spam and Trash. It never forwards.
 func (a *App) RunRule(r *Rule, folder int64) (int, error) {
 	one := *r
+	in, args := `folder=?`, []any{folder}
+	if folder == 0 {
+		in, args = `folder NOT IN (?,?,?,?,?)`, []any{store.Drafts, store.Sent, store.Outbox, store.Spam, store.Trash}
+	}
 	one.Enabled = true
 	hits := 0
 	cursor := int64(1 << 62)
 	for {
 		var ids []int64
-		rs, err := a.S.Query(`SELECT id FROM messages WHERE folder=? AND id<? ORDER BY id DESC LIMIT 1000`, folder, cursor)
+		rs, err := a.S.Query(`SELECT id FROM messages WHERE `+in+` AND id<? ORDER BY id DESC LIMIT 1000`, append(args[:len(args):len(args)], cursor)...)
 		if err != nil {
 			return hits, err
 		}

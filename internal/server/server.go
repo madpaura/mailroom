@@ -103,6 +103,9 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/label", s.label)
 	h("POST /api/account", s.account)
 	h("POST /api/rule", s.rule)
+	h("GET /api/rule/from", s.ruleFrom)
+	h("GET /api/background", s.background)
+	h("POST /api/background", s.setBackground)
 	h("GET /api/compose", s.compose)
 	h("POST /api/draft", s.draft)
 	h("POST /api/send", s.send)
@@ -125,6 +128,9 @@ func (s *Server) Handler() http.Handler {
 		}
 		w.Header().Set("ETag", `"`+s.Version+`"`)
 		w.Header().Set("Cache-Control", "no-cache")
+		if isFont(r.URL.Path) || strings.HasPrefix(r.URL.Path, "/bg/") {
+			w.Header().Set("Cache-Control", "private, max-age=604800")
+		}
 		files.ServeHTTP(w, r)
 	})
 	return s.underBase(s.guard(m))
@@ -219,16 +225,18 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		switch r.URL.Path {
-		case "/", "/index.html":
+		switch p := r.URL.Path; {
+		case p == "/" || p == "/index.html":
 			http.Redirect(w, r, s.Base+"/login.html", http.StatusSeeOther)
-		case "/login.html", "/login.js", "/app.css", "/icon.svg":
+		case p == "/login.html" || p == "/login.js" || p == "/app.css" || p == "/fonts.css" || p == "/icon.svg" || isFont(p):
 			next.ServeHTTP(w, r)
 		default:
 			http.Error(w, `{"error":"signed out"}`, 401)
 		}
 	})
 }
+
+func isFont(p string) bool { return strings.HasPrefix(p, "/fonts/") && strings.HasSuffix(p, ".woff2") }
 
 func (s *Server) signedIn(r *http.Request) bool {
 	c, err := r.Cookie("mailroom")
@@ -663,6 +671,35 @@ func (s *Server) setting(w http.ResponseWriter, r *http.Request) (any, error) {
 	}
 	b, _ := json.Marshal(v)
 	return map[string]any{}, s.S.SetSetting("ui", string(b))
+}
+
+// The user's own background picture is a single file next to the database.
+func (s *Server) backgroundPath() string { return filepath.Join(s.S.Dir, "background") }
+
+func (s *Server) background(w http.ResponseWriter, r *http.Request) (any, error) {
+	b, err := os.ReadFile(s.backgroundPath())
+	if err != nil {
+		return nil, err
+	}
+	w.Header().Set("Content-Type", http.DetectContentType(b))
+	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable") // the address changes with the picture
+	w.Write(b)
+	return nil, nil
+}
+
+func (s *Server) setBackground(w http.ResponseWriter, r *http.Request) (any, error) {
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 20<<20))
+	if err != nil {
+		return nil, bad("That picture is too large.")
+	}
+	if t := http.DetectContentType(b); t != "image/jpeg" && t != "image/png" && t != "image/webp" {
+		return nil, bad("That is not a picture Mailroom can show.")
+	}
+	tmp := s.backgroundPath() + ".new"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return nil, err
+	}
+	return map[string]any{}, os.Rename(tmp, s.backgroundPath())
 }
 
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {

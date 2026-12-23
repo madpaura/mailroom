@@ -67,8 +67,8 @@ func hasToken(s string) bool {
 	return strings.IndexFunc(s, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) >= 0
 }
 
-// split breaks a search into words, keeping quoted phrases (and key:"a b") whole.
-func split(s string) []string {
+// Split breaks a search into words, keeping quoted phrases (and key:"a b") whole.
+func Split(s string) []string {
 	var out []string
 	var b strings.Builder
 	in := false
@@ -122,7 +122,8 @@ func parseAge(v string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-func parseSize(v string) int64 {
+// ParseSize reads 500k, 5M or 1G as bytes.
+func ParseSize(v string) int64 {
 	v = strings.TrimSuffix(strings.ToLower(v), "b")
 	mul := int64(1)
 	switch {
@@ -146,7 +147,7 @@ func (s *Store) Parse(text string) *Query {
 	colsFor := map[string]string{"from": "sender", "to": "people", "cc": "people", "subject": "subject", "filename": "files", "body": "body"}
 	var pos, neg []string
 	or := false
-	words := split(text)
+	words := Split(text)
 	typing := !strings.HasSuffix(text, " ")
 	for i, w := range words {
 		if w == "OR" && len(pos) > 0 {
@@ -233,9 +234,9 @@ func (s *Store) Parse(text string) *Query {
 				q.before = min(q.before, t.Unix()<<20)
 			}
 		case "larger":
-			q.cond(sign("m.size>?"), parseSize(val))
+			q.cond(sign("m.size>?"), ParseSize(val))
 		case "smaller":
-			q.cond(sign("m.size<?"), parseSize(val))
+			q.cond(sign("m.size<?"), ParseSize(val))
 		default:
 			handled = false
 		}

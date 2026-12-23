@@ -5,7 +5,14 @@ import { compose, composeFrom } from './composer.js';
 import { openSettings, jobsChanged } from './settings.js';
 
 export const S = { boot: null, view: '1', filter: '', q: '', rows: [], next: 0, terms: [], sel: new Set(), all: false, cur: 0, open: 0, focus: -1, set: {} };
-const DEF = { group: true, pane: 'right', density: 'cozy', theme: 'auto', images: 'ask', undo: 10, trusted: [], closed: [] };
+const DEF = { group: true, pane: 'right', density: 'cozy', theme: 'auto', images: 'ask', undo: 10, trusted: [], closed: [], font: 'Plus Jakarta Sans', bg: '', glass: 25, soften: 0 };
+export const PICTURES = { mist: 'Misty hills', aurora: 'Aurora', dunes: 'Dunes', dusk: 'Dusk', pines: 'Pines', silk: 'Silk' };
+export const BLENDS = { dawn: 'linear-gradient(135deg,#ffd9c0,#f4b6d2 45%,#a9c1f5)', lagoon: 'linear-gradient(135deg,#b8f0e0,#7cc4ea 55%,#7f8fe8)', meadow: 'linear-gradient(135deg,#f3f7c6,#a8dcae 55%,#5fb3a4)', plum: 'linear-gradient(135deg,#33206b,#8a3f8f 55%,#f08a7c)', night: 'linear-gradient(135deg,#0c1330,#23386e 55%,#3f7f96)', slate: 'linear-gradient(135deg,#dfe5ec,#aab7c6)' };
+// backdrop turns the saved choice into CSS: a colour, blend:name, pic:name, or own:version for an uploaded picture.
+export function backdrop(v) {
+  const [kind, name] = (v || '').split(':');
+  return kind === 'pic' && PICTURES[name] ? `url("bg/${name}.webp")` : kind === 'own' ? `url("api/background?v=${encodeURIComponent(name)}")` : kind === 'blend' && BLENDS[name] || (/^#[0-9a-f]{6}$/i.test(kind) ? `linear-gradient(${kind},${kind})` : '');
+}
 const VIRTUAL = { starred: ['Starred', 'star'], unread: ['Unread', 'mail'], all: ['All mail', 'all'] };
 const KIND = { inbox: 'inbox', sent: 'send', drafts: 'drafts', outbox: 'outbox', archive: 'archive', spam: 'spam', trash: 'trash' };
 const wide = matchMedia('(min-width: 1000px)');
@@ -17,18 +24,27 @@ const el = {};
 async function load() {
   S.boot = await api('boot');
   S.set = { ...DEF, ...S.boot.settings };
-  look();
+  look(); keepLook();
 }
+const keepLook = () => { const { theme, density, font, bg, glass, soften, pane } = S.set; localStorage.setItem('look', JSON.stringify({ theme, density, font, bg, glass, soften, pane })); };
 export function look() {
   const dark = S.set.theme === 'dark' || (S.set.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   document.documentElement.dataset.density = S.set.density;
+  const st = document.documentElement.style, pic = backdrop(S.set.bg);
+  st.setProperty('--font', S.set.font === 'system' ? 'system-ui' : `"${S.set.font}"`);
+  document.documentElement.classList.toggle('glass', !!pic);
+  // The thinner the panels, the more the picture is toned down, so text stays readable on anything.
+  const solid = 1 - S.set.glass / 100; st.setProperty('--veil', Math.max(0, ((dark ? .785 : .75) - solid) / (1 - solid || 1)).toFixed(3));
+  st.setProperty('--pa', 100 - S.set.glass + '%'); st.setProperty('--soften', S.set.soften + 'px');
+  let bg = $('#bg'); if (!bg) { bg = h('div', { 'aria-hidden': 'true' }, h('i')); bg.id = 'bg'; document.body.prepend(bg); }
+  if (bg.firstChild.dataset.v !== pic) { bg.firstChild.dataset.v = pic; bg.firstChild.style.backgroundImage = pic; }
   document.body.classList.toggle('split', split());
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', look);
 wide.addEventListener('change', () => { look(); measure(); });
 export async function saveSettings(p) {
-  Object.assign(S.set, p); look();
+  Object.assign(S.set, p); look(); keepLook();
   await api('setting', S.set).catch(oops);
 }
 
@@ -262,7 +278,7 @@ function drawBar() {
     h('span.cnt', {}, S.all ? 'All selected' : num(n) + ' selected'),
     btn('archive', 'Archive', () => act('move', '5', ids())), btn('trash', S.view === '7' ? 'Delete for good' : 'Delete', () => del(ids())), btn('spam', S.view === '6' ? 'Not spam' : 'Report spam', () => act('move', S.view === '6' ? '1' : '6', ids())),
     btn(unread ? 'mailopen' : 'mail', unread ? 'Mark as read' : 'Mark as unread', () => act(unread ? 'read' : 'unread', '', ids())), btn('folder', 'Move to', e => pickFolder(e.currentTarget, v => act('move', v, ids()))), btn('label', 'Label', e => pickLabel(e.currentTarget, has, (l, on) => act(on ? 'label' : 'unlabel', l, ids()))),
-  ] : [h('h1', {}, title()), h('span.cnt' + (S.q ? '' : '.tot'), {}, S.q ? (S.ms != null ? `${S.rows.length}${S.next ? '+' : ''} found in ${S.ms < 10 ? S.ms.toFixed(1) : Math.round(S.ms)} ms` : '') : total), h('span.grow'),
+  ] : [h('h1', {}, title()), h('span.cnt' + (S.q ? '' : '.tot'), {}, S.q ? (S.ms != null ? `${S.rows.length}${S.next ? '+' : ''} found in ${S.ms < 10 ? S.ms.toFixed(1) : Math.round(S.ms)} ms` : '') : total), h('span.grow'), S.q && h('button.chip.mkrule', { type: 'button', title: 'Do this automatically with new mail like this', onclick: () => ruleFrom(S.q) }, icon('rule', 16), 'Create rule'),
     (S.view === '7' || S.view === '6') && !S.q && f.total > 0 && h('button.link', { type: 'button', onclick: () => empty(f) }, 'Empty ' + f.name),
     !S.q && ['', 'unread', 'files'].map(v => h('button.chip' + (S.filter === v ? '.on' : ''), { type: 'button', 'aria-pressed': String(S.filter === v), onclick: () => { S.filter = v; fetchList(); } }, { '': 'All', unread: 'Unread', files: 'Attachments' }[v]))])].flat().filter(Boolean));
   $('.allbar', el.list)?.remove();
@@ -375,6 +391,10 @@ function searchBox() {
 async function quickOpen(x, q) { S.skip = x; location.hash = '#/search/' + encodeURIComponent(q.trim()); }
 function runSearch() { S.hideQuick(); const q = el.q.value.trim(); el.q.blur(); if (!q) return clearSearch(); const t = '#/search/' + encodeURIComponent(q); if (location.hash === t) fetchList(); else location.hash = t; }
 function clearSearch() { el.q.value = ''; el.q.form.classList.remove('has'); S.hideQuick(); if (S.q) location.hash = S.last || '#/f/1'; }
+// ruleFrom opens the rule editor with the search turned into conditions.
+async function ruleFrom(q) {
+  try { const r = await api('rule/from?q=' + encodeURIComponent(q)); openSettings('rules', { search: q, ...r }); } catch (e) { oops(e); }
+}
 function advanced() {
   S.hideQuick();
   const f = {};
@@ -385,14 +405,13 @@ function advanced() {
     sel('in', 'Folder', [['', 'Everywhere except Trash and Spam'], ['anywhere', 'Everywhere'], ...S.boot.folders.map(x => [x.name, folderPath(x)])]), sel('label', 'Label', [['', 'Any'], ...S.boot.labels.map(l => [l.name, l.name])]),
     inp('after', 'From date', { type: 'date' }), inp('before', 'Before date', { type: 'date' }), inp('larger', 'Larger than (MB)', { type: 'number', min: '0' }),
     h('div.fld', {}, h('span'), h('span', {}, h('label.cb', {}, f.att = h('input', { type: 'checkbox' }), 'Has attachment'), h('label.cb', {}, f.un = h('input', { type: 'checkbox' }), 'Unread only')))),
-    [{ text: 'Cancel' }, {
-      text: 'Search', primary: true, run: () => {
-        const o = []; for (const k of ['from', 'to', 'subject', 'in', 'label', 'after', 'before']) if (f[k].value.trim()) o.push(k + ':' + val(f[k].value.trim()));
-        if (f.larger.value) o.push('larger:' + f.larger.value + 'M'); if (f.att.checked) o.push('has:attachment'); if (f.un.checked) o.push('is:unread');
-        for (const w of f.not.value.split(/\s+/).filter(Boolean)) o.push('-' + w); if (f.has.value.trim()) o.push(f.has.value.trim());
-        el.q.value = o.join(' '); el.q.form.classList.add('has'); runSearch();
-      }
-    }]);
+    [{ text: 'Create rule', run: () => { const q = text(); if (!q) { toast('Fill in what the rule should look for.'); return false; } setTimeout(() => ruleFrom(q)); } }, { text: 'Cancel' }, { text: 'Search', primary: true, run: () => { el.q.value = text(); el.q.form.classList.add('has'); runSearch(); } }]);
+  function text() {
+    const o = []; for (const k of ['from', 'to', 'subject', 'in', 'label', 'after', 'before']) if (f[k].value.trim()) o.push(k + ':' + val(f[k].value.trim()));
+    if (f.larger.value) o.push('larger:' + f.larger.value + 'M'); if (f.att.checked) o.push('has:attachment'); if (f.un.checked) o.push('is:unread');
+    for (const w of f.not.value.split(/\s+/).filter(Boolean)) o.push('-' + w); if (f.has.value.trim()) o.push(f.has.value.trim());
+    return o.join(' ');
+  }
 }
 
 // ---- routes ----
@@ -441,4 +460,6 @@ function live() {
   };
 }
 
+// Start with the look of the last visit, so nothing changes under the eyes while mail loads.
+try { S.set = { ...DEF, ...JSON.parse(localStorage.getItem('look')) }; look(); } catch { }
 load().then(() => { shell(); look(); drawNav(); measure(); route(); live(); }).catch(e => { if (e.message !== 'signed out') $('#app').replaceChildren(h('div.boot', {}, 'Mailroom could not start: ' + e.message)); });
