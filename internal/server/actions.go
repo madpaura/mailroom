@@ -415,7 +415,7 @@ func (s *Server) compose(w http.ResponseWriter, r *http.Request) (any, error) {
 	id, _ := strconv.ParseInt(q.Get("id"), 10, 64)
 	kind := q.Get("kind")
 	if kind == "draft" {
-		return s.A.OpenDraft(id)
+		return s.A.OpenDraft(id, s.Base)
 	}
 	m, err := s.S.Load(id)
 	if err != nil {
@@ -443,7 +443,7 @@ func (s *Server) compose(w http.ResponseWriter, r *http.Request) (any, error) {
 	if strings.TrimSpace(body) == "" {
 		body = mimex.FromText(m.Text)
 	} else {
-		body, _ = mimex.Clean(body, fileURLs(m.Files))
+		body, _ = mimex.Clean(body, s.fileURLs(m.Files))
 	}
 	e := htmlEscape
 	base := regexp.MustCompile(`(?i)^((re|fw|fwd|aw|wg|sv)\s*:\s*)+`).ReplaceAllString(m.Subject, "")

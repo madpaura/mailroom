@@ -1,5 +1,5 @@
 // Writing mail: floating windows with a rich editor, autosaved drafts, undo send.
-import { h, icon, btn, api, size, toast, oops, menu, closeMenu, dialog, ask, sure, debounce } from './util.js';
+import { BASE, TOO_BIG, h, icon, btn, api, size, toast, oops, menu, closeMenu, dialog, ask, sure, debounce } from './util.js';
 import { S } from './app.js';
 import { openSettings } from './settings.js';
 
@@ -35,7 +35,7 @@ function window_(c, focus) {
   let dirty = false, saving = null, sent = false, closed = false, uploads = 0;
   const w = h('section.cw', { 'aria-label': 'New message' });
   const head = h('span.grow', {}, c.subject || 'New message'), state = h('small');
-  const frame = h('iframe.ed', { src: '/api/editor', title: 'Message text', sandbox: 'allow-same-origin' });
+  const frame = h('iframe.ed', { src: 'api/editor', title: 'Message text', sandbox: 'allow-same-origin' });
   const files = h('div.cfiles');
   const doc = () => frame.contentDocument;
   const touch = () => { dirty = true; state.textContent = ''; save(); };
@@ -99,8 +99,8 @@ function window_(c, focus) {
 
   const drawFiles = () => files.replaceChildren(...c.files.map((f, i) => h('span.cfile', {}, icon('clip', 15), h('span', {}, f.name), h('small', {}, f.pct != null ? f.pct + '%' : size(f.size)), h('button', { type: 'button', 'aria-label': 'Remove ' + f.name, onclick: () => { f.xhr?.abort(); c.files.splice(c.files.indexOf(f), 1); drawFiles(); touch(); } }, icon('x', 13)))));
   const upload = (f, tick) => new Promise((ok, no) => {
-    const x = new XMLHttpRequest(); x.open('POST', '/api/files?name=' + encodeURIComponent(f.name || 'image.png')); x.setRequestHeader('X-Mailroom', '1');
-    x.upload.onprogress = e => tick?.(Math.round(e.loaded / e.total * 100), x); x.onload = () => x.status === 200 ? ok(JSON.parse(x.response)) : no(new Error('Could not attach ' + f.name)); x.onerror = () => no(new Error('Could not attach ' + f.name)); x.onabort = () => no(null); x.send(f);
+    const x = new XMLHttpRequest(); x.open('POST', 'api/files?name=' + encodeURIComponent(f.name || 'image.png')); x.setRequestHeader('X-Mailroom', '1');
+    x.upload.onprogress = e => tick?.(Math.round(e.loaded / e.total * 100), x); x.onload = () => x.status === 200 ? ok(JSON.parse(x.response)) : no(new Error(x.status === 413 ? TOO_BIG : 'Could not attach ' + f.name)); x.onerror = () => no(new Error('Could not attach ' + f.name)); x.onabort = () => no(null); x.send(f);
   });
   const attach = async list => {
     for (const f of list) {
@@ -109,7 +109,7 @@ function window_(c, focus) {
     }
     if (c.files.reduce((a, f) => a + f.size, 0) > 20e6) toast('Most mail servers refuse messages over about 20 to 25 MB.');
   };
-  const inline = async list => { for (const f of list) try { const r = await upload(f); insert(`<img src="/api/blob/${r.sha}?mime=${encodeURIComponent(r.mime)}" style="max-width:100%">`); } catch (e) { e && oops(e); } };
+  const inline = async list => { for (const f of list) try { const r = await upload(f); insert(`<img src="${BASE}api/blob/${r.sha}?mime=${encodeURIComponent(r.mime)}" style="max-width:100%">`); } catch (e) { e && oops(e); } };
 
   const gather = () => {
     for (const k in fields) if (fields[k].inp.value.trim()) fields[k].commit();

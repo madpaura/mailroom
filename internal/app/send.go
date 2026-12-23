@@ -12,6 +12,7 @@ import (
 	"net/mail"
 	"net/smtp"
 	"net/textproto"
+	"net/url"
 	"os"
 	"regexp"
 	"strconv"
@@ -54,7 +55,9 @@ func quoteForward(in *store.Incoming) string {
 		`&gt;<br><b>Sent:</b> ` + e(in.Date.Format("Monday, 2 January 2006 15:04")) + `<br><b>To:</b> ` + e(strings.Join(to, "; ")) + `<br><b>Subject:</b> ` + e(in.Subject) + `</div>` + body
 }
 
-var fileURL = regexp.MustCompile(`(?:https?://[^/"'\s]+)?/api/(file|blob)/([0-9a-f]+)[^"'\s)>]*`)
+// Pictures shown by the editor. Only content hashes count: an address with a
+// guessable number could come from the sender of the mail being answered.
+var fileURL = regexp.MustCompile(`(?:https?://[^/"'\s]+)?(?:/[\w.~-]+)*/api/blob/([0-9a-f]{64})(?:\?([^"'\s)>]*))?`)
 var dataURL = regexp.MustCompile(`data:(image/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)`)
 
 // build turns a compose into a message, embedding every picture it shows.
@@ -113,13 +116,13 @@ func (a *App) build(c *Compose) (*mimex.Mail, *Account, []store.File, error) {
 	} else {
 		h = fileURL.ReplaceAllStringFunc(h, func(u string) string {
 			g := fileURL.FindStringSubmatch(u)
-			f := store.File{SHA: g[2], Name: "image", MIME: "image/png"}
-			if g[1] == "file" {
-				id, _ := strconv.ParseInt(g[2], 10, 64)
-				var err error
-				if f, err = a.S.File(id); err != nil {
-					return u
-				}
+			f := store.File{SHA: g[1], Name: "image", MIME: "image/png"}
+			q, _ := url.ParseQuery(html.UnescapeString(g[2]))
+			if v := q.Get("mime"); strings.HasPrefix(v, "image/") {
+				f.MIME = v
+			}
+			if v := q.Get("name"); v != "" {
+				f.Name = v
 			}
 			b, err := os.ReadFile(a.S.FilePath(f.SHA))
 			if err != nil {
@@ -487,7 +490,7 @@ func (a *App) SaveDraft(c *Compose) (int64, error) {
 }
 
 // OpenDraft turns a stored draft (ours, or one imported from Outlook) back into a compose.
-func (a *App) OpenDraft(id int64) (*Compose, error) {
+func (a *App) OpenDraft(id int64, base string) (*Compose, error) {
 	in, err := a.S.Load(id)
 	if err != nil {
 		return nil, err
@@ -502,7 +505,7 @@ func (a *App) OpenDraft(id int64) (*Compose, error) {
 	cids := map[string]string{}
 	for _, f := range in.Files {
 		if f.Inline {
-			cids[strings.ToLower(f.CID)] = fmt.Sprintf("/api/blob/%s?mime=%s", f.SHA, f.MIME)
+			cids[strings.ToLower(f.CID)] = base + f.URL()
 		} else {
 			c.Files = append(c.Files, f)
 		}

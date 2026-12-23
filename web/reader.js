@@ -70,12 +70,12 @@ function card(m, openNow) {
     const names = vis.map(p => own.has(p.email.toLowerCase()) ? 'me' : person(p));
     const det = h('div.det', { hidden: true }, [['From', [d.from]], ['To', d.to.filter(p => p.type === 'to')], ['Cc', d.to.filter(p => p.type === 'cc')], ['Bcc', d.to.filter(p => p.type === 'bcc')]].filter(x => x[1].length).map(([k, v]) => h('div', {}, h('span', {}, k), h('span', {}, v.map(p => p.name && p.email && p.name !== p.email ? `${p.name} <${p.email}>` : p.email || p.name).join(', ')))), h('div', {}, h('span', {}, 'Date'), h('span', {}, whenLong(d.date))));
     const files = d.files.filter(f => !f.inline), pics = S.set.images === 'always' || S.set.trusted.includes(d.from.email.toLowerCase());
-    const frame = h('iframe', { title: 'Message content', sandbox: 'allow-same-origin allow-popups allow-popups-to-escape-sandbox', src: `/api/msg/${m.id}/html${pics ? '?images=1' : ''}` });
+    const frame = h('iframe', { title: 'Message content', sandbox: 'allow-same-origin allow-popups allow-popups-to-escape-sandbox', src: `api/msg/${m.id}/html${pics ? '?images=1' : ''}` });
     fit(frame);
-    const show = () => { frame.src = `/api/msg/${m.id}/html?images=1`; $('.banner', c)?.remove(); };
+    const show = () => { frame.src = `api/msg/${m.id}/html?images=1`; $('.banner', c)?.remove(); };
     const more = e => menu(e.currentTarget, [
       { text: 'Reply all', icon: 'replyall', run: () => composeFrom('all', m.id) }, { text: 'Forward', icon: 'forward', run: () => composeFrom('forward', m.id) }, { sep: 1 },
-      { text: 'Print or save as PDF', icon: 'print', run: () => print(m.id, pics) }, d.raw && { text: 'Download original', icon: 'dl', run: () => { location.href = `/api/msg/${m.id}/source`; } },
+      { text: 'Print or save as PDF', icon: 'print', run: () => print(m.id, pics) }, d.raw && { text: 'Download original', icon: 'dl', run: () => { location.href = `api/msg/${m.id}/source`; } },
       d.headers && { text: 'Show headers', icon: 'key', run: () => dialog('Message headers', h('pre.hdr', {}, d.headers), [], 'big') }, { text: 'Create a rule from this…', icon: 'rule', run: () => openSettings('rules', { from: d.from.email, name: d.from.name }) }]);
     const head = h('div.mh', { onclick: e => { if (!e.target.closest('button') && !getSelection().toString()) draw(false); } }, avatar(d.from.name, d.from.email, 40),
       h('div.grow', {}, h('div.fr', {}, h('b', {}, d.from.name || d.from.email || '(unknown)'), d.from.name && d.from.email && h('span.em', {}, '<' + d.from.email + '>'), d.unsubscribe && h('button.link', { type: 'button', onclick: () => open_(d.unsubscribe) }, 'Unsubscribe')),
@@ -113,19 +113,19 @@ function fit(fr) {
   });
 }
 function print(id, pics) {
-  const f = h('iframe.pr', { src: `/api/msg/${id}/html?print=1${pics ? '&images=1' : ''}` });
+  const f = h('iframe.pr', { src: `api/msg/${id}/html?print=1${pics ? '&images=1' : ''}` });
   f.addEventListener('load', () => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 60000); });
   document.body.append(f);
 }
 const KINDS = { pdf: '#c5221f', doc: '#185abc', docx: '#185abc', xls: '#188038', xlsx: '#188038', csv: '#188038', ppt: '#c26401', pptx: '#c26401', zip: '#5f6368', eml: '#0b57d0' };
 function attachment(f) {
-  const ext = (f.name.match(/\.(\w{1,5})$/)?.[1] || 'file').toLowerCase(), img = /^image\/(png|jpe?g|gif|webp|bmp)$/.test(f.mime), url = `/api/file/${f.id}`;
+  const ext = (f.name.match(/\.(\w{1,5})$/)?.[1] || 'file').toLowerCase(), img = /^image\/(png|jpe?g|gif|webp|bmp)$/.test(f.mime), url = `api/file/${f.id}`;
   const can = img || f.mime === 'application/pdf' || ext === 'pdf' || ext === 'txt' || f.mime === 'text/plain' || ext === 'eml' || f.mime === 'message/rfc822';
   return h('div.file', {}, h('button.fb', { type: 'button', title: (can ? 'Open ' : 'Download ') + f.name, onclick: () => can ? view(f, img, ext) : (location.href = url + '?dl=1') },
     img && f.size < 15e6 ? h('img', { src: url, loading: 'lazy', alt: '' }) : h('span.ext', { style: { background: KINDS[ext] || '#5f6368' } }, ext.toUpperCase()), h('span.grow', {}, h('b', {}, f.name), h('small', {}, size(f.size)))), h('a.ib', { href: url + '?dl=1', title: 'Download', 'aria-label': 'Download ' + f.name }, icon('dl', 18)));
 }
 function view(f, img, ext) {
-  const url = `/api/file/${f.id}`, eml = ext === 'eml' || f.mime === 'message/rfc822';
+  const url = `api/file/${f.id}`, eml = ext === 'eml' || f.mime === 'message/rfc822';
   const d = dialog(f.name, img ? h('img.pv', { src: url, alt: f.name }) : h('iframe.pv', { src: eml ? url + '/eml' : url, title: f.name, sandbox: eml ? 'allow-same-origin allow-popups' : null }), [{ text: 'Download', run: () => { location.href = url + '?dl=1'; return false; } }, { text: 'Close', primary: true }], 'big');
   d.addEventListener('click', e => { if (e.target === d) d.close(); });
 }

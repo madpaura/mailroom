@@ -388,3 +388,30 @@ func TestImportIsCompleteAndRepeatable(t *testing.T) {
 	}
 	rs.Close()
 }
+
+// A sender must not be able to get our files into the reply by naming them.
+func TestReplyEmbedsOnlyItsOwnPictures(t *testing.T) {
+	a := setup(t)
+	ac := &Account{Email: "me@home.test"}
+	a.SaveAccount(ac)
+	sha, _, _ := a.S.SaveFile(strings.NewReader("private"))
+	in := &store.Incoming{Folder: store.Inbox, Date: time.Now(), Subject: "x", Files: []store.File{{Name: "private.txt", MIME: "text/plain", Size: 7, SHA: sha}}}
+	if err := a.S.Tx(func(tx *sql.Tx) error { return a.S.Insert(tx, in) }); err != nil {
+		t.Fatal(err)
+	}
+	var id int64
+	if err := a.S.QueryRow(`SELECT id FROM attachments LIMIT 1`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	m, _, _, err := a.build(&Compose{Account: ac.ID, HTML: fmt.Sprintf(`<img src="/api/file/%d"><img src="/mail/api/file/%d">`, id, id)})
+	if err != nil || len(m.Parts) != 0 {
+		t.Fatalf("a guessed file number was embedded: %v %+v", err, m.Parts)
+	}
+	pic := store.File{Name: "a & b.jpg", MIME: "image/jpeg", SHA: sha}
+	for _, base := range []string{"", "/mail", "/a/b", "https://home.test/mail"} {
+		m, _, _, err := a.build(&Compose{Account: ac.ID, HTML: `<p>Hi</p><img src="` + base + pic.URL() + `">`})
+		if err != nil || len(m.Parts) != 1 || m.Parts[0].Name != pic.Name || m.Parts[0].MIME != pic.MIME || !strings.Contains(m.HTML, `<p>Hi</p><img src="cid:`+m.Parts[0].CID+`">`) {
+			t.Errorf("base %q: %v %+v %s", base, err, m.Parts, m.HTML)
+		}
+	}
+}

@@ -47,7 +47,7 @@ function shell() {
   el.sync = btn('sync', 'Check for new mail', () => { api('account', { do: 'sync', account: {} }).catch(oops); if (!S.boot.accounts.some(a => a.receive)) openSettings('accounts'); });
   $('#app').replaceChildren(
     h('header.top', {}, btn('menu', 'Folders', () => document.body.classList.toggle(innerWidth < 760 ? 'nav-open' : 'nav-min')),
-      h('a.brand', { href: '#/f/1' }, h('img', { src: '/icon.svg', width: '30', height: '30', alt: '' }), h('span', {}, 'Mailroom')),
+      h('a.brand', { href: '#/f/1' }, h('img', { src: 'icon.svg', width: '30', height: '30', alt: '' }), h('span', {}, 'Mailroom')),
       h('form.find', { role: 'search', onsubmit: e => { e.preventDefault(); runSearch(); } }, icon('search'), el.q, btn('x', 'Clear search', clearSearch, 'clr'), btn('tune', 'Search options', advanced), el.quick),
       h('div.right', {}, el.sync, btn('gear', 'Settings', () => openSettings()))),
     h('div.body', {}, el.nav, h('div.shade', { onclick: () => document.body.classList.remove('nav-open') }), h('main', {}, el.list, el.grip, el.reader)));
@@ -426,7 +426,7 @@ document.addEventListener('keydown', key);
 
 // ---- live updates ----
 function live() {
-  const es = new EventSource('/api/events');
+  const es = new EventSource('api/events');
   let lost = false;
   es.onopen = () => { if (lost) { lost = false; mailChanged(); } };
   es.onerror = () => { lost = true; };

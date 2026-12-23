@@ -44,11 +44,16 @@ func main() {
 	data := flag.String("data", filepath.Join(home, ".local", "share", "mailroom"), "folder that holds all mail")
 	listen := flag.String("listen", "127.0.0.1:8420", "address to listen on; use 0.0.0.0:8420 to allow other computers")
 	useTLS := flag.Bool("tls", false, "serve https with a self-signed certificate")
+	basePath := flag.String("base", "", "sub-path when served through a reverse proxy, for example /mail")
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: mailroom [flags]            start\n       mailroom [flags] passwd     set the sign-in password")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
+	base, err := server.CleanBase(*basePath)
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	store.PlainText = mimex.Text
 	s, err := store.Open(*data)
@@ -74,11 +79,14 @@ func main() {
 	if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) && s.Setting("password") == "" {
 		log.Fatal("Other computers can only connect once a password is set. Run: mailroom passwd")
 	}
+	if base != "" && s.Setting("password") == "" {
+		log.Fatal("Behind a proxy Mailroom needs a password. Run: mailroom passwd")
+	}
 	a, err := app.New(s)
 	if err != nil {
 		log.Fatal(err)
 	}
-	h := &server.Server{A: a, S: s, Web: web, Version: version(), Secure: *useTLS}
+	h := &server.Server{A: a, S: s, Web: web, Version: version(), Secure: *useTLS, Base: base}
 	srv := &http.Server{Addr: *listen, Handler: h.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	ln, err := net.Listen("tcp", *listen)
 	if err != nil {
@@ -99,10 +107,10 @@ func main() {
 		if err := ensureCert(cert, key); err != nil {
 			log.Fatal(err)
 		}
-		log.Printf("Mailroom is running at https://%s", ln.Addr())
+		log.Printf("Mailroom is running at https://%s%s/", ln.Addr(), base)
 		err = srv.ServeTLS(ln, cert, key)
 	} else {
-		log.Printf("Mailroom is running at http://%s", ln.Addr())
+		log.Printf("Mailroom is running at http://%s%s/", ln.Addr(), base)
 		err = srv.Serve(ln)
 	}
 	if !errors.Is(err, http.ErrServerClosed) {

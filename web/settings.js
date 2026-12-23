@@ -27,7 +27,7 @@ function general(el) {
     opt('Pictures from the internet', 'Loading them tells the sender when and where you opened the message.', pick(s.images, [['ask', 'Ask before loading'], ['always', 'Always load']], v => set({ images: v }))),
     opt('Undo send', 'How long a message waits before it really leaves.', pick(s.undo, [[0, 'Off'], [5, '5 seconds'], [10, '10 seconds'], [20, '20 seconds'], [30, '30 seconds']], v => set({ undo: +v }))),
     s.trusted.length && opt('Senders whose pictures always load', s.trusted.join(', '), h('button.btn', { type: 'button', onclick: () => { set({ trusted: [] }); again(); } }, 'Forget all')),
-    S.boot.password && opt('Sign out everywhere', '', h('button.btn', { type: 'button', onclick: () => api('logout', {}).then(() => location.replace('/login.html')).catch(oops) }, 'Sign out')));
+    S.boot.password && opt('Sign out everywhere', '', h('button.btn', { type: 'button', onclick: () => api('logout', {}).then(() => location.replace('login.html')).catch(oops) }, 'Sign out')));
 }
 function keys(el) { put(el, h('h3', {}, 'Keyboard shortcuts'), h('div.keys', {}, KEYS.map(([k, t]) => h('div', {}, h('kbd', {}, k), t)))); }
 
@@ -148,7 +148,7 @@ async function pump() {
       try {
         const r = await api(`${q}&offset=${u.have}&merge=${u.merge ? 1 : 0}`, undefined, { method: 'PUT', headers: { 'X-Mailroom': '1' }, body: f.slice(u.have, u.have + 16777216) });
         u.have = r.have; tries = 0; u.speed = (u.have - from) / ((Date.now() - t0) / 1000);
-      } catch (e) { if (e.name === 'NotReadableError' || ++tries > 20) { u.state = 'fail'; u.error = e.message; } else await new Promise(r => setTimeout(r, Math.min(30000, 1000 * tries))); }
+      } catch (e) { if (e.final || e.name === 'NotReadableError' || ++tries > 20) { u.state = 'fail'; u.error = e.message; } else await new Promise(r => setTimeout(r, Math.min(30000, 1000 * tries))); }
       drawUps();
     }
     if (u.state === 'up') ups.delete(f.name);

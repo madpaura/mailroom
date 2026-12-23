@@ -15,6 +15,7 @@ import (
 	"errors"
 	"hash/fnv"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -208,6 +209,11 @@ type File struct {
 	CID    string `json:"cid,omitempty"`
 	Inline bool   `json:"inline,omitempty"`
 	SHA    string `json:"sha"`
+}
+
+// URL is where the web page shows the file, ready to be placed in HTML.
+func (f File) URL() string {
+	return "/api/blob/" + f.SHA + "?mime=" + url.QueryEscape(f.MIME) + "&amp;name=" + url.QueryEscape(f.Name)
 }
 
 // Incoming is a message ready to be stored.

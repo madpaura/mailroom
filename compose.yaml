@@ -7,8 +7,9 @@ services:
     restart: unless-stopped
     # Runs as you, not root, so the files in ./data stay yours.
     user: "${MAILROOM_UID:-1000}:${MAILROOM_GID:-1000}"
+    command: ["-base", "${MAILROOM_BASE:-}"]
     ports:
-      - "${MAILROOM_PORT:-8420}:8420"
+      - "${MAILROOM_BIND:-0.0.0.0}:${MAILROOM_PORT:-8420}:8420"
     environment:
       TZ: ${TZ:-Asia/Kolkata}
     volumes:

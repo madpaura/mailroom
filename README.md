@@ -43,7 +43,37 @@ Close Outlook first. Then in Settings, Import Outlook files, either
 - **upload** them from your PC's browser. Keep the tab open. If it stops, choose the same file again and it continues. The uploaded copy is deleted after a clean import; or
 - **copy** them into the `pst` folder on the Linux computer (USB disk, network share) and press "Choose on the Mailroom computer". This is the better choice for very large files.
 
+Each file is read once. The import copies every message, attachment and search entry into the database in `data`, and Mailroom never opens the PST again, so PST files do not slow it down. When the import shows "Finished" you can delete the copy from `pst`; keep the original somewhere as a backup.
+
 Plan for free disk space of about twice the size of your PST files while uploading, and a little over their size afterwards. Imports survive a restart. Importing a file again adds nothing twice. Calendar entries, tasks and notes are left out.
+
+## Behind nginx, under a sub-path
+
+To open Mailroom at `https://your-server/mail/`, set these in `.env` and run `docker compose up -d`:
+
+    MAILROOM_BASE=/mail
+    MAILROOM_BIND=127.0.0.1
+
+The second line means only nginx on this computer can reach port 8420.
+
+Add this inside the `server { }` block of your nginx site, then run `sudo nginx -t && sudo systemctl reload nginx`:
+
+    location /mail/ {
+        proxy_pass https://127.0.0.1:8420;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
+        proxy_request_buffering off;
+        proxy_read_timeout 1h;
+        client_max_body_size 200m;    # PST uploads and attachments
+    }
+
+Any path works, also deeper ones such as `/apps/mail`; use the same one in both places. nginx accepts Mailroom's own certificate as it is. Use https on the nginx site too, or your password and mail cross the network unencrypted.
+
+If nginx runs in Docker as well, put both containers on one Docker network and use `proxy_pass https://mailroom:8420;`.
+
+If you do not use Docker, add `-base /mail` to the `ExecStart` line in `~/.config/systemd/user/mailroom.service`, then run `systemctl --user daemon-reload && systemctl --user restart mailroom`.
 
 ## Search
 

@@ -19,6 +19,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -37,7 +38,8 @@ type Server struct {
 	S       *store.Store
 	Web     embed.FS
 	Version string
-	Secure  bool // served over https
+	Secure  bool   // served over https
+	Base    string // sub-path behind a reverse proxy, such as /mail; empty for none
 
 	mu       sync.Mutex
 	failures int
@@ -125,7 +127,51 @@ func (s *Server) Handler() http.Handler {
 		w.Header().Set("Cache-Control", "no-cache")
 		files.ServeHTTP(w, r)
 	})
-	return s.guard(m)
+	return s.underBase(s.guard(m))
+}
+
+// CleanBase checks a sub-path from the settings and returns it as /a/b, or empty for none.
+func CleanBase(v string) (string, error) {
+	v = strings.Trim(v, "/")
+	if v == "" {
+		return "", nil
+	}
+	for _, p := range strings.Split(v, "/") {
+		if !basePart.MatchString(p) || p == "." || p == ".." {
+			return "", fmt.Errorf("%q is not a usable sub-path; use letters, digits, - and _, for example /mail", v)
+		}
+	}
+	return "/" + v, nil
+}
+
+var basePart = regexp.MustCompile(`^[A-Za-z0-9._~-]+$`)
+
+// underBase removes the sub-path from requests. Requests without it are served
+// too, because some proxies are set up to remove it before passing them on.
+func (s *Server) underBase(next http.Handler) http.Handler {
+	if s.Base == "" {
+		return next
+	}
+	strip := http.StripPrefix(s.Base, next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == s.Base:
+			http.Redirect(w, r, s.Base+"/", http.StatusMovedPermanently)
+		case strings.HasPrefix(r.URL.Path, s.Base+"/"):
+			strip.ServeHTTP(w, r)
+		default:
+			next.ServeHTTP(w, r)
+		}
+	})
+}
+
+// overHTTPS tells whether the browser's side of the connection is encrypted.
+// A proxy in front says so itself; claiming otherwise only affects one's own cookie.
+func (s *Server) overHTTPS(r *http.Request) bool {
+	if p := r.Header.Get("X-Forwarded-Proto"); p != "" {
+		return strings.EqualFold(p, "https")
+	}
+	return s.Secure
 }
 
 func loopbackHost(h string) bool {
@@ -175,7 +221,7 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		}
 		switch r.URL.Path {
 		case "/", "/index.html":
-			http.Redirect(w, r, "/login.html", http.StatusSeeOther)
+			http.Redirect(w, r, s.Base+"/login.html", http.StatusSeeOther)
 		case "/login.html", "/login.js", "/app.css", "/icon.svg":
 			next.ServeHTTP(w, r)
 		default:
@@ -219,8 +265,8 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request, hash string) {
 		_, err := tx.Exec(`INSERT INTO sessions VALUES(?,?)`, fmt.Sprint(store.Hash(t), t[:8]), exp.Unix())
 		return err
 	})
-	http.SetCookie(w, &http.Cookie{Name: "mailroom", Value: t, Path: "/", Expires: exp, HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: s.Secure})
-	w.Write([]byte("{}"))
+	http.SetCookie(w, &http.Cookie{Name: "mailroom", Value: t, Path: s.Base + "/", Expires: exp, HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: s.overHTTPS(r)})
+	json.NewEncoder(w).Encode(map[string]string{"base": s.Base})
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -388,14 +434,17 @@ func frameCSP(images, sandbox bool) string {
 	return c
 }
 
-func fileURLs(files []store.File) func(string) string {
+// fileURLs points embedded pictures at their files. The address holds the hash of
+// the content and not a number, because a sender could guess a number and get
+// one of our files embedded in the reply.
+func (s *Server) fileURLs(files []store.File) func(string) string {
 	return func(cid string) string {
 		if u, err := url.PathUnescape(cid); err == nil {
 			cid = u
 		}
 		for _, f := range files {
 			if f.CID != "" && strings.EqualFold(f.CID, cid) {
-				return fmt.Sprintf("/api/file/%d", f.ID)
+				return s.Base + f.URL()
 			}
 		}
 		return ""
@@ -425,7 +474,7 @@ func (s *Server) msgHTML(w http.ResponseWriter, r *http.Request) (any, error) {
 	if strings.TrimSpace(body) == "" {
 		body = mimex.FromText(m.Text)
 	} else {
-		body, _ = mimex.Clean(body, fileURLs(m.Files))
+		body, _ = mimex.Clean(body, s.fileURLs(m.Files))
 	}
 	q := r.URL.Query()
 	if q.Get("print") != "" {
@@ -623,6 +672,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("X-Accel-Buffering", "no") // nginx would hold events back
 	w.Header().Set("Cache-Control", "no-store")
 	c, stop := s.A.Subscribe()
 	defer stop()

@@ -1,4 +1,6 @@
 // Small helpers shared by every part of the interface.
+// The folder this page is served from: / or a sub-path such as /mail/.
+export const BASE = new URL('.', location.href).pathname;
 const P = {
   menu: 'M4 6h16M4 12h16M4 18h16', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4', tune: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4',
   pen: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4', inbox: 'M4 13l3-8h10l3 8v6H4zM4 13h5a3 3 0 0 0 6 0h5', star: 'M12 4l2.5 5.2 5.5.8-4 4 1 5.8-5-2.8-5 2.8 1-5.8-4-4 5.5-.8z',
@@ -43,9 +45,11 @@ export function h(tag, props, ...kids) {
 export const btn = (ic, label, onclick, cls = '') => h('button.ib' + (cls && '.' + cls), { type: 'button', title: label, 'aria-label': label, onclick }, icon(ic));
 export const $ = (s, r = document) => r.querySelector(s);
 
+export const TOO_BIG = 'The web server in front of Mailroom refuses uploads this large. In nginx, set client_max_body_size 200m; for Mailroom.';
 export async function api(path, body, opt = {}) {
-  const r = await fetch('/api/' + path, body === undefined ? opt : { method: 'POST', headers: { 'X-Mailroom': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body), ...opt });
-  if (r.status === 401) { location.replace('/login.html'); throw new Error('signed out'); }
+  const r = await fetch('api/' + path, body === undefined ? opt : { method: 'POST', headers: { 'X-Mailroom': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body), ...opt });
+  if (r.status === 401) { location.replace('login.html'); throw new Error('signed out'); }
+  if (r.status === 413) throw Object.assign(new Error(TOO_BIG), { final: true });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || 'Something went wrong (' + r.status + ').');
   return j;
