@@ -91,6 +91,7 @@ func (p *File) Folders() ([]Folder, int) {
 			}
 		}
 	}
+	p.Top = top != 0 && fs[top] != nil
 	name := map[uint32]string{}
 	class := map[uint32]string{}
 	for id, r := range fs {

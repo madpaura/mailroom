@@ -26,6 +26,7 @@ type Job struct {
 	Path       string `json:"path"`
 	Name       string `json:"name"`
 	Merge      bool   `json:"merge"`  // put Inbox into Inbox, Sent Items into Sent, and so on
+	Dedupe     bool   `json:"dedupe"` // leave out e-mails that are already here, whichever folder or file they come from
 	Upload     bool   `json:"upload"` // our own uploaded copy, removed after a clean import
 	State      string `json:"state"`  // queued, running, done, failed, cancelled
 	Total      int    `json:"total"`
@@ -76,7 +77,7 @@ func (a *App) importing() bool {
 	return false
 }
 
-func (a *App) Import(path string, merge, upload bool) error {
+func (a *App) Import(path string, merge, dedupe, upload bool) error {
 	f, err := pst.Open(path)
 	if err != nil {
 		return fmt.Errorf("%s: %w", filepath.Base(path), err)
@@ -89,7 +90,7 @@ func (a *App) Import(path string, merge, upload bool) error {
 			return fmt.Errorf("%s is already being imported", filepath.Base(path))
 		}
 	}
-	a.jobs = append(a.jobs, &Job{ID: time.Now().UnixNano() / 1000, Path: path, Name: filepath.Base(path), Merge: merge, Upload: upload, State: "queued"})
+	a.jobs = append(a.jobs, &Job{ID: time.Now().UnixNano() / 1000, Path: path, Name: filepath.Base(path), Merge: merge, Dedupe: dedupe, Upload: upload, State: "queued"})
 	a.mu.Unlock()
 	a.saveJobs()
 	select {
@@ -138,7 +139,9 @@ var standard = map[string]int64{"inbox": store.Inbox, "sent items": store.Sent, 
 	"deleted items": store.Trash, "trash": store.Trash, "junk email": store.Spam, "junk e-mail": store.Spam, "spam": store.Spam, "archive": store.Archive, "outbox": store.Drafts}
 
 // trimPaths drops wrapper folders shared by the whole file ("Top of Personal Folders").
-func trimPaths(fs []pst.Folder) {
+// When the file says where its mailbox starts (top), a folder that holds all
+// others is only a wrapper if there is an Inbox or the like right inside it.
+func trimPaths(fs []pst.Folder, top bool) {
 	for i := range fs {
 		for k, n := range fs[i].Path {
 			if n == "IPM_SUBTREE" {
@@ -164,6 +167,9 @@ func trimPaths(fs []pst.Folder) {
 			}
 		}
 		if len(fs) == 0 || first == "Recovered" {
+			return
+		}
+		if top && !slices.ContainsFunc(fs, func(f pst.Folder) bool { return len(f.Path) > 1 && standard[strings.ToLower(f.Path[1])] != 0 }) {
 			return
 		}
 		for i := range fs {
@@ -208,7 +214,7 @@ func (a *App) runJob(j *Job) {
 	}
 	defer f.Close()
 	folders, damaged := f.Folders()
-	trimPaths(folders)
+	trimPaths(folders, f.Top)
 	base := strings.TrimSuffix(j.Name, filepath.Ext(j.Name))
 	var units []unit
 	err = a.S.Tx(func(tx *sql.Tx) error {
@@ -241,6 +247,16 @@ func (a *App) runJob(j *Job) {
 		fail(err)
 		return
 	}
+	var place map[int64]int
+	if j.Dedupe {
+		if place, err = places(a.S); err != nil {
+			fail(err)
+			return
+		}
+		// Of several copies the first one read stays, so read the folders where
+		// an e-mail belongs before the Inbox, and Trash last.
+		slices.SortStableFunc(units, func(x, y unit) int { return place[x.folder] - place[y.folder] })
+	}
 	set(func() { j.Total = len(units); j.Done = min(j.Done, len(units)) })
 	a.Event("folders", nil)
 
@@ -248,6 +264,7 @@ func (a *App) runJob(j *Job) {
 		msgs                []*store.Incoming
 		people              []store.Person
 		n, bad, skip, cards int
+		copies              int
 		err                 error
 	}
 	ch := make(chan parsed, 2)
@@ -260,17 +277,19 @@ func (a *App) runJob(j *Job) {
 			p := parsed{n: len(part)}
 			var mu sync.Mutex
 			var wg sync.WaitGroup
-			next := make(chan unit)
+			next := make(chan int)
+			seq := map[*store.Incoming]int{}
 			for range max(2, runtime.NumCPU()-1) {
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
-					for u := range next {
-						in, contacts, st, err := a.readUnit(f, u)
+					for i := range next {
+						in, contacts, st, err := a.readUnit(f, part[i])
 						mu.Lock()
 						switch st {
 						case 'm':
 							p.msgs = append(p.msgs, in)
+							seq[in] = i
 						case 'c':
 							p.people = append(p.people, contacts...)
 							p.cards++
@@ -285,11 +304,14 @@ func (a *App) runJob(j *Job) {
 					}
 				}()
 			}
-			for _, u := range part {
-				next <- u
+			for i := range part {
+				next <- i
 			}
 			close(next)
 			wg.Wait()
+			if j.Dedupe {
+				p.msgs, p.copies = dropCopies(p.msgs, seq, place)
+			}
 			slices.SortFunc(p.msgs, func(x, y *store.Incoming) int { return int(max(-1, min(1, x.ID-y.ID))) })
 			select {
 			case ch <- p:
@@ -306,9 +328,22 @@ func (a *App) runJob(j *Job) {
 			fail(p.err)
 			return
 		}
-		added, dup := 0, 0
+		added, dup := 0, p.copies
 		err := a.S.Tx(func(tx *sql.Tx) error {
 			for _, m := range p.msgs {
+				if j.Dedupe {
+					id, err := findCopy(tx, m, place)
+					if err != nil {
+						return err
+					}
+					if id != 0 {
+						dup++
+						if err := addMarks(tx, id, m.Starred, m.Labels); err != nil {
+							return err
+						}
+						continue
+					}
+				}
 				switch err := a.S.Insert(tx, m); err {
 				case nil:
 					added++

@@ -31,21 +31,20 @@ type prior struct {
 	Importance int   `json:"importance"`
 }
 
-// act changes many messages at once and returns what is needed to undo it.
-func (s *Server) act(w http.ResponseWriter, r *http.Request) (any, error) {
-	var in struct {
-		IDs    []int64 `json:"ids"`
-		Conv   bool    `json:"conv"` // ids stand for whole conversations
-		View   string  `json:"view"`
-		Filter string  `json:"filter"`
-		Query  string  `json:"q"`
-		All    bool    `json:"all"` // everything in the view or search
-		Do     string  `json:"do"`
-		Value  string  `json:"value"`
-	}
-	if err := decode(r, &in); err != nil {
-		return nil, err
-	}
+// choice names messages: by id, by conversation, or everything in a view or search.
+type choice struct {
+	IDs    []int64 `json:"ids"`
+	Conv   bool    `json:"conv"` // ids stand for whole conversations
+	View   string  `json:"view"`
+	Filter string  `json:"filter"`
+	Query  string  `json:"q"`
+	All    bool    `json:"all"` // everything in the view or search
+}
+
+// chosen resolves a choice. Whole conversations leave out what lies in Drafts,
+// Outbox, Spam and Trash, unless one of those is being viewed; withSent says
+// whether they include what the user sent.
+func (s *Server) chosen(in choice, withSent bool) ([]int64, error) {
 	ids := in.IDs
 	if in.All {
 		ids = nil
@@ -68,43 +67,63 @@ func (s *Server) act(w http.ResponseWriter, r *http.Request) (any, error) {
 				break
 			}
 		}
-	} else if in.Conv && in.Do != "star" {
-		view, _ := strconv.ParseInt(in.View, 10, 64)
-		seen := map[int64]bool{}
-		var out []int64
-		for _, id := range ids {
-			q, args := `SELECT id FROM messages WHERE conv=(SELECT conv FROM messages WHERE id=?)`, []any{id}
-			if view != 0 {
-				q += ` AND folder=?`
-				args = append(args, view)
-			} else if in.Do == "move" || in.Do == "delete" {
-				q += ` AND folder NOT IN (2,3,4,6,7)`
-			} else {
-				q += ` AND folder NOT IN (2,4,6,7)`
-			}
-			rs, err := s.S.Query(q, args...)
-			if err != nil {
-				return nil, err
-			}
-			for rs.Next() {
-				var x int64
-				rs.Scan(&x)
-				if !seen[x] {
-					seen[x] = true
-					out = append(out, x)
-				}
-			}
-			rs.Close()
-			if !seen[id] {
-				seen[id] = true
-				out = append(out, id)
+		return ids, nil
+	}
+	if !in.Conv {
+		return ids, nil
+	}
+	view, _ := strconv.ParseInt(in.View, 10, 64)
+	seen := map[int64]bool{}
+	var out []int64
+	for _, id := range ids {
+		q, args := `SELECT id FROM messages WHERE conv=(SELECT conv FROM messages WHERE id=?)`, []any{id}
+		if view != 0 {
+			q += ` AND folder=?`
+			args = append(args, view)
+		} else if withSent {
+			q += ` AND folder NOT IN (2,4,6,7)`
+		} else {
+			q += ` AND folder NOT IN (2,3,4,6,7)`
+		}
+		rs, err := s.S.Query(q, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rs.Next() {
+			var x int64
+			rs.Scan(&x)
+			if !seen[x] {
+				seen[x] = true
+				out = append(out, x)
 			}
 		}
-		ids = out
+		rs.Close()
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out, nil
+}
+
+// act changes many messages at once and returns what is needed to undo it.
+func (s *Server) act(w http.ResponseWriter, r *http.Request) (any, error) {
+	var in struct {
+		choice
+		Do    string `json:"do"`
+		Value string `json:"value"`
+	}
+	if err := decode(r, &in); err != nil {
+		return nil, err
+	}
+	in.Conv = in.Conv && in.Do != "star"
+	ids, err := s.chosen(in.choice, in.Do != "move" && in.Do != "delete")
+	if err != nil {
+		return nil, err
 	}
 
 	before := []prior{}
-	err := s.S.Tx(func(tx *sql.Tx) error {
+	err = s.S.Tx(func(tx *sql.Tx) error {
 		target, _ := strconv.ParseInt(in.Value, 10, 64)
 		if in.Do == "move" {
 			var k string

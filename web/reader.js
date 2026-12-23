@@ -1,6 +1,6 @@
 // The reading pane: one conversation, newest message open.
 import { h, icon, btn, $, api, when, whenLong, size, avatar, toast, oops, menu, dialog } from './util.js';
-import { S, pane, act, del, closeConv, step, folder, pickFolder, pickLabel, saveSettings, key } from './app.js';
+import { S, pane, act, exportMail, del, closeConv, step, folder, pickFolder, pickLabel, saveSettings, key } from './app.js';
 import { composeFrom, resume } from './composer.js';
 import { openSettings } from './settings.js';
 
@@ -76,6 +76,7 @@ function card(m, openNow) {
     const more = e => menu(e.currentTarget, [
       { text: 'Reply all', icon: 'replyall', run: () => composeFrom('all', m.id) }, { text: 'Forward', icon: 'forward', run: () => composeFrom('forward', m.id) }, { sep: 1 },
       { text: 'Print or save as PDF', icon: 'print', run: () => print(m.id, pics) }, d.raw && { text: 'Download original', icon: 'dl', run: () => { location.href = `api/msg/${m.id}/source`; } },
+      { text: 'Export to PST', icon: 'dl', run: () => exportMail({ ids: [m.id] }) },
       d.headers && { text: 'Show headers', icon: 'key', run: () => dialog('Message headers', h('pre.hdr', {}, d.headers), [], 'big') }, { text: 'Create a rule from this…', icon: 'rule', run: () => openSettings('rules', { from: d.from.email, name: d.from.name }) }]);
     const head = h('div.mh', { onclick: e => { if (!e.target.closest('button') && !getSelection().toString()) draw(false); } }, avatar(d.from.name, d.from.email, 40),
       h('div.grow', {}, h('div.fr', {}, h('b', {}, d.from.name || d.from.email || '(unknown)'), d.from.name && d.from.email && h('span.em', {}, '<' + d.from.email + '>'), d.unsubscribe && h('button.link', { type: 'button', onclick: () => open_(d.unsubscribe) }, 'Unsubscribe')),

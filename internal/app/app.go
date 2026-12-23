@@ -51,6 +51,7 @@ type App struct {
 	subs    map[chan []byte]bool
 	status  map[int64]*Account // LastSync, LastError, Syncing only
 	jobs    []*Job
+	export  *Export
 	kickOut chan struct{}
 	kickImp chan struct{}
 	Now     func() time.Time
@@ -78,6 +79,7 @@ func New(s *store.Store) (*App, error) {
 
 // Start launches the background workers.
 func (a *App) Start() {
+	a.dropPartial()
 	go a.syncLoop()
 	go a.sendLoop()
 	go a.importLoop()

@@ -247,6 +247,41 @@ type Incoming struct {
 	Dedupe                              string // when set, a second copy is dropped
 	Size                                int64
 	folderKind                          string
+	measured                            bool
+}
+
+// Measure sets Size to what the message takes: its text and its files.
+func (m *Incoming) Measure() {
+	if m.measured {
+		return
+	}
+	m.measured = true
+	for _, f := range m.Files {
+		m.Size += f.Size
+	}
+	m.Size += int64(len(m.HTML) + len(m.Text))
+}
+
+// FileCount is the number of attachments, without pictures shown in the text.
+func (m *Incoming) FileCount() int {
+	n := 0
+	for _, f := range m.Files {
+		if !f.Inline {
+			n++
+		}
+	}
+	return n
+}
+
+// ToLine names the first recipients, for the message list.
+func (m *Incoming) ToLine() string {
+	var out []string
+	for _, p := range m.To {
+		if p.Type != "bcc" && len(out) < 6 {
+			out = append(out, p.Label())
+		}
+	}
+	return strings.Join(out, ", ")
 }
 
 // Snippet collapses whitespace and shortens text for one-line display.
@@ -358,26 +393,21 @@ func (s *Store) Insert(tx *sql.Tx, m *Incoming) error {
 	if m.Plain == "" {
 		m.Plain = m.Text
 	}
-	var toLine, people []string
+	var people []string
 	for _, p := range m.To {
-		if p.Type != "bcc" && len(toLine) < 6 {
-			toLine = append(toLine, p.Label())
-		}
 		people = append(people, p.Name, p.Email)
 	}
-	nfiles, names := 0, []string{}
+	m.Measure()
+	names := []string{}
 	for _, f := range m.Files {
-		m.Size += f.Size
 		if !f.Inline {
-			nfiles++
 			names = append(names, f.Name)
 		}
 	}
-	m.Size += int64(len(m.HTML) + len(m.Text))
 	_, err := tx.Exec(`INSERT INTO messages(id,folder,conv,mid,dedupe,unread,starred,replied,forwarded,importance,size,files,account,subject,from_name,from_email,to_line,snippet)
 		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		m.ID, m.Folder, conv, Hash(mid), dd, m.Unread, m.Starred, m.Replied, m.Forwarded, m.Importance, m.Size, nfiles, m.Account,
-		m.Subject, m.From.Name, m.From.Email, strings.Join(toLine, ", "), Snippet(m.Plain, 180))
+		m.ID, m.Folder, conv, Hash(mid), dd, m.Unread, m.Starred, m.Replied, m.Forwarded, m.Importance, m.Size, m.FileCount(), m.Account,
+		m.Subject, m.From.Name, m.From.Email, m.ToLine(), Snippet(m.Plain, 180))
 	if err != nil {
 		return err
 	}

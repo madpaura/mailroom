@@ -51,6 +51,7 @@ type File struct {
 	pages map[int64]*page
 
 	named map[string]uint16
+	Top   bool // Folders found where the mailbox starts, so paths have no wrapper folder
 }
 
 func Open(path string) (*File, error) {

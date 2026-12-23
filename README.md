@@ -26,7 +26,7 @@ Docker opens port 8420 to your whole network, even if the ufw firewall is on. Do
 
 1. Open the address of your Mailroom and sign in.
 2. Settings, Accounts: add your address, POP3 and SMTP servers, then press Test. Gmail and Yahoo need an app password instead of your normal one. Outlook.com and Microsoft 365 will probably refuse, because Microsoft sign-in is not supported yet.
-3. Settings, Import Outlook files: start with your smallest PST, and keep the originals.
+3. Settings, Import and export: start with your smallest PST, and keep the originals.
 
 ### Everyday commands
 
@@ -38,7 +38,7 @@ Docker opens port 8420 to your whole network, even if the ufw firewall is on. Do
 
 ## Bring in your PST files
 
-Close Outlook first. Then in Settings, Import Outlook files, either
+Close Outlook first. Then in Settings, Import and export, either
 
 - **upload** them from your PC's browser. Keep the tab open. If it stops, choose the same file again and it continues. The uploaded copy is deleted after a clean import; or
 - **copy** them into the `pst` folder on the Linux computer (USB disk, network share) and press "Choose on the Mailroom computer". This is the better choice for very large files.
@@ -46,6 +46,25 @@ Close Outlook first. Then in Settings, Import Outlook files, either
 Each file is read once. The import copies every message, attachment and search entry into the database in `data`, and Mailroom never opens the PST again, so PST files do not slow it down. When the import shows "Finished" you can delete the copy from `pst`; keep the original somewhere as a backup.
 
 Plan for free disk space of about twice the size of your PST files while uploading, and a little over their size afterwards. Imports survive a restart. Importing a file again adds nothing twice. Calendar entries, tasks and notes are left out.
+
+### Duplicates
+
+With "Leave out duplicates" on, an email that is already in Mailroom is not added again, even when it comes from another PST file or lies in another folder. One copy stays, in your own folder if there is one, with the stars and labels of all copies. An email you sent and also received stays in both Sent and the Inbox.
+
+Two emails count as the same when they have the same Message-ID, subject, sender and number of attachments. Emails without a Message-ID must have the same time, subject, sender, recipients and size.
+
+For mail you imported before this option existed, press **Find duplicates** in Settings, Import and export. It shows how many extra copies there are and moves them to Trash, so you can check before you empty it.
+
+## Export to PST
+
+- **Some emails**: tick them and press the download button in the bar above the list.
+- **A search**: press the same button above the results.
+- **A folder** with its subfolders: right-click it (press and hold on a phone), Export to PST.
+- **All mail**: Settings, Import and export.
+
+The export runs in the background. When it is ready, download it from Settings, Import and export, and open it in Outlook with File, Open & Export, Open Outlook Data File. Large exports are split into files of up to 3 GB, oldest mail first. They are kept in `data/export` and take up space until you delete them on the same page.
+
+Folders, formatting, pictures, attachments, read and unread, stars (as flags) and labels (as categories) are included. Contacts and rules are not.
 
 ## Behind nginx, under a sub-path
 
@@ -85,7 +104,7 @@ To do the same with new mail automatically, press **Create rule** above the sear
 
 Settings, Appearance has the font, theme and background: a colour, one of the pictures that come with Mailroom, or your own. Transparency sets how much of it shows through. Your own picture is stored in the `data` folder.
 
-The fonts are under the SIL Open Font License, see `web/fonts/LICENSE.txt`.
+The fonts are under the SIL Open Font License, see [THIRD-PARTY.md](THIRD-PARTY.md).
 
 ## Good to know
 

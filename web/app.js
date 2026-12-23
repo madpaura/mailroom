@@ -178,6 +178,7 @@ function folderMenu(at, f) {
     !f.kind && { text: 'Rename', icon: 'pen', run: async () => { const name = await ask('Rename folder', f.name); if (name) run({ do: 'rename', name }); } },
     !f.kind && { text: 'Move to…', icon: 'folder', run: () => pickFolder(at, p => run({ do: 'move', parent: +p }), true) },
     !f.kind && { text: 'Delete folder', icon: 'trash', run: async () => { if (await sure('Delete "' + f.name + '"?', 'Everything in it, including subfolders, moves to Trash.', 'Delete folder')) { await run({ do: 'delete' }); if (S.view == f.id) location.hash = '#/f/1'; } } },
+    { text: 'Export to PST', icon: 'dl', run: () => exportMail({ folder: f.id }) },
     (f.kind === 'trash' || f.kind === 'spam') && { text: 'Empty ' + f.name.toLowerCase(), icon: 'trash', run: () => empty(f) },
   ]);
 }
@@ -311,7 +312,7 @@ function rowMenu(at, r) {
     one && { sep: 1 },
     { text: r.unread ? 'Mark as read' : 'Mark as unread', icon: r.unread ? 'mailopen' : 'mail', run: () => act(r.unread ? 'read' : 'unread', '', ids) },
     { text: 'Move to…', icon: 'folder', run: () => pickFolder(at, f => act('move', f, ids)) }, { text: 'Label as…', icon: 'label', run: () => pickLabel(at, r.labels || [], (n, on) => act(on ? 'label' : 'unlabel', n, ids)) },
-    { text: 'Archive', icon: 'archive', run: () => act('move', '5', ids) }, { text: 'Delete', icon: 'trash', run: () => del(ids) }, { sep: 1 },
+    { text: 'Archive', icon: 'archive', run: () => act('move', '5', ids) }, { text: 'Delete', icon: 'trash', run: () => del(ids) }, { text: 'Export to PST', icon: 'dl', run: () => exportMail(chosen(ids)) }, { sep: 1 },
     one && r.fromEmail && { text: 'Find mail from ' + (r.fromName || r.fromEmail), icon: 'search', run: () => { el.q.value = 'from:' + r.fromEmail + ' '; runSearch(); } },
     one && r.fromEmail && { text: 'Create a rule from this…', icon: 'rule', run: () => openSettings('rules', { from: r.fromEmail, name: r.fromName }) },
   ]);
@@ -326,8 +327,9 @@ function drawBar() {
   el.bar.replaceChildren(...[h('label.ck', {}, box), ...(some ? [
     h('span.cnt', {}, S.all ? 'All selected' : num(n) + ' selected'),
     btn('archive', 'Archive', () => act('move', '5', ids())), btn('trash', S.view === '7' ? 'Delete for good' : 'Delete', () => del(ids())), btn('spam', S.view === '6' ? 'Not spam' : 'Report spam', () => act('move', S.view === '6' ? '1' : '6', ids())),
-    btn(unread ? 'mailopen' : 'mail', unread ? 'Mark as read' : 'Mark as unread', () => act(unread ? 'read' : 'unread', '', ids())), btn('folder', 'Move to', e => pickFolder(e.currentTarget, v => act('move', v, ids()))), btn('label', 'Label', e => pickLabel(e.currentTarget, has, (l, on) => act(on ? 'label' : 'unlabel', l, ids()))),
+    btn(unread ? 'mailopen' : 'mail', unread ? 'Mark as read' : 'Mark as unread', () => act(unread ? 'read' : 'unread', '', ids())), btn('folder', 'Move to', e => pickFolder(e.currentTarget, v => act('move', v, ids()))), btn('label', 'Label', e => pickLabel(e.currentTarget, has, (l, on) => act(on ? 'label' : 'unlabel', l, ids()))), btn('dl', 'Export to PST', () => exportMail(chosen(ids()))),
   ] : [h('h1', {}, title()), h('span.cnt' + (S.q ? '' : '.tot'), {}, S.q ? (S.ms != null ? `${S.rows.length}${S.next ? '+' : ''} found in ${S.ms < 10 ? S.ms.toFixed(1) : Math.round(S.ms)} ms` : '') : total), h('span.grow'), S.q && h('button.chip.mkrule', { type: 'button', title: 'Do this automatically with new mail like this', onclick: () => ruleFrom(S.q) }, icon('rule', 16), 'Create rule'),
+    S.q && S.rows.length > 0 && btn('dl', 'Export everything found to PST', () => exportMail({ all: true, q: S.q })),
     (S.view === '7' || S.view === '6') && !S.q && f.total > 0 && h('button.link', { type: 'button', onclick: () => empty(f) }, 'Empty ' + f.name),
     !S.q && ['', 'unread', 'files'].map(v => h('button.chip' + (S.filter === v ? '.on' : ''), { type: 'button', 'aria-pressed': String(S.filter === v), onclick: () => { S.filter = v; fetchList(); } }, { '': 'All', unread: 'Unread', files: 'Attachments' }[v]))])].flat().filter(Boolean));
   $('.allbar', el.list)?.remove();
@@ -337,6 +339,11 @@ function drawBar() {
 // ---- actions ----
 let lastUndo;
 const LEAVES = v => !(S.q || VIRTUAL[S.view] && v !== '7' && v !== '6' || S.view.startsWith('label:') && v !== '7');
+// chosen says which messages are meant by the selected rows, the way the server wants to hear it.
+const chosen = (ids, all = S.all && ids.length === S.sel.size) => all ? { all: true, q: S.q, view: S.view, filter: S.filter } : { ids, conv: S.set.group, view: S.q || VIRTUAL[S.view] || S.view.startsWith('label:') ? '' : S.view };
+export async function exportMail(what) {
+  try { S.boot.exports = await api('export', what); toast('Export started. You can keep working.', 'Show', () => openSettings('import')); } catch (e) { oops(e); }
+}
 export async function act(what, value, ids, quiet) {
   if (!ids.length) return;
   const all = S.all && ids.length === S.sel.size, set = new Set(ids);
@@ -355,7 +362,7 @@ export async function act(what, value, ids, quiet) {
   paint(true); drawBar();
   if (openGone) { const n = S.rows[Math.min(at, S.rows.length - 1)]; split() && n && S.set.advance !== false ? open(n) : closeConv(); }
   try {
-    const r = await api('act', { ids, conv: S.set.group && what !== 'one', view: S.q || VIRTUAL[S.view] || S.view.startsWith('label:') ? '' : S.view, ...(all ? { all: true, q: S.q, view: S.view, filter: S.filter } : {}), do: what, value: value || '' });
+    const r = await api('act', { ...chosen(ids, all), do: what, value: value || '' });
     if (what === 'label') await refresh(); else counts();
     if (all) fetchList();
     lastUndo = r.undo?.length ? r.undo : null;
@@ -502,6 +509,11 @@ function live() {
     const { kind, data } = JSON.parse(m.data);
     if (kind === 'mail') { mailChanged(); if (data?.new) toast(data.new === 1 ? 'New message.' : num(data.new) + ' new messages.'); }
     else if (kind === 'folders' || kind === 'accounts') counts();
+    else if (kind === 'export') {
+      const was = S.boot.exports?.job?.state, now = data.job?.state; S.boot.exports = data; jobsChanged();
+      if (was === 'running' && now === 'done') toast('Your Outlook export is ready.', 'Show', () => openSettings('import'), 15000);
+      if (was === 'running' && now === 'failed') toast('The export stopped: ' + data.job.error, null, null, 15000);
+    }
     else if (kind === 'jobs') { S.boot.jobs = data; drawNav(); jobsChanged(data); if (data.some(j => j.state === 'running') && S.rows.length < 60) mailChanged(); }
     else if (kind === 'notice') toast(data, null, null, 12000);
     else if (kind === 'sent') toast('Message sent.');

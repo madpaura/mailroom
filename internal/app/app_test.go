@@ -356,7 +356,7 @@ func TestImportIsCompleteAndRepeatable(t *testing.T) {
 	a := setup(t)
 	go a.importLoop()
 	run := func() Job {
-		if err := a.Import(path, true, false); err != nil {
+		if err := a.Import(path, true, true, false); err != nil {
 			t.Fatal(err)
 		}
 		n := len(a.Jobs())

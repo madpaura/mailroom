@@ -115,6 +115,9 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/setting", s.setting)
 	h("GET /api/browse", s.browse)
 	h("POST /api/import", s.importPST)
+	h("POST /api/duplicates", s.duplicates)
+	h("POST /api/export", s.export)
+	h("GET /api/export/file", s.exported)
 	h("GET /api/upload", s.uploadState)
 	h("PUT /api/upload", s.upload)
 	h("POST /api/logout", s.logout)
@@ -345,7 +348,7 @@ func (s *Server) boot(w http.ResponseWriter, r *http.Request) (any, error) {
 	if set == "" {
 		set = "{}"
 	}
-	return map[string]any{"folders": fs, "labels": labels, "accounts": acc, "rules": s.A.Rules(), "jobs": s.A.Jobs(),
+	return map[string]any{"folders": fs, "labels": labels, "accounts": acc, "rules": s.A.Rules(), "jobs": s.A.Jobs(), "exports": s.A.Exports(),
 		"settings": json.RawMessage(set), "version": s.Version, "password": s.S.Setting("password") != ""}, nil
 }
 
@@ -785,10 +788,22 @@ func (s *Server) browse(w http.ResponseWriter, r *http.Request) (any, error) {
 	return map[string]any{"dir": dir, "parent": filepath.Dir(dir), "entries": out}, nil
 }
 
+func (s *Server) duplicates(w http.ResponseWriter, r *http.Request) (any, error) {
+	var in struct {
+		Remove bool `json:"remove"`
+	}
+	if err := decode(r, &in); err != nil {
+		return nil, err
+	}
+	moved, left, err := s.A.Duplicates(in.Remove)
+	return map[string]int{"moved": moved, "left": left}, err
+}
+
 func (s *Server) importPST(w http.ResponseWriter, r *http.Request) (any, error) {
 	var in struct {
 		Path   string `json:"path"`
 		Merge  bool   `json:"merge"`
+		Dedupe bool   `json:"dedupe"`
 		Cancel int64  `json:"cancel"`
 	}
 	if err := decode(r, &in); err != nil {
@@ -798,7 +813,7 @@ func (s *Server) importPST(w http.ResponseWriter, r *http.Request) (any, error) 
 		s.A.CancelJob(in.Cancel)
 		return map[string]any{}, nil
 	}
-	if err := s.A.Import(filepath.Clean(in.Path), in.Merge, false); err != nil {
+	if err := s.A.Import(filepath.Clean(in.Path), in.Merge, in.Dedupe, false); err != nil {
 		return nil, bad("%v", err)
 	}
 	return map[string]any{}, nil
@@ -861,7 +876,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) (any, error) {
 		if err := os.Rename(tmp, p); err != nil {
 			return nil, err
 		}
-		if err := s.A.Import(p, q.Get("merge") == "1", true); err != nil {
+		if err := s.A.Import(p, q.Get("merge") == "1", q.Get("dedupe") == "1", true); err != nil {
 			return nil, bad("%v", err)
 		}
 	}
