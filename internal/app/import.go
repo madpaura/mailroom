@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"mailroom/internal/cal"
 	"mailroom/internal/mimex"
 	"mailroom/internal/pst"
 	"mailroom/internal/store"
@@ -35,6 +36,8 @@ type Job struct {
 	Duplicates int    `json:"duplicates"`
 	Skipped    int    `json:"skipped"` // calendar, tasks, notes
 	Contacts   int    `json:"contacts"`
+	Events     int    `json:"events"`            // appointments and tasks
+	OnlyCal    bool   `json:"onlyCal,omitempty"` // read nothing but calendars and tasks
 	Unreadable int    `json:"unreadable"`
 	Started    int64  `json:"started"`
 	Finished   int64  `json:"finished"`
@@ -77,7 +80,7 @@ func (a *App) importing() bool {
 	return false
 }
 
-func (a *App) Import(path string, merge, dedupe, upload bool) error {
+func (a *App) Import(path string, merge, dedupe, upload, onlyCal bool) error {
 	f, err := pst.Open(path)
 	if err != nil {
 		return fmt.Errorf("%s: %w", filepath.Base(path), err)
@@ -90,7 +93,7 @@ func (a *App) Import(path string, merge, dedupe, upload bool) error {
 			return fmt.Errorf("%s is already being imported", filepath.Base(path))
 		}
 	}
-	a.jobs = append(a.jobs, &Job{ID: time.Now().UnixNano() / 1000, Path: path, Name: filepath.Base(path), Merge: merge, Dedupe: dedupe, Upload: upload, State: "queued"})
+	a.jobs = append(a.jobs, &Job{ID: time.Now().UnixNano() / 1000, Path: path, Name: filepath.Base(path), Merge: merge, Dedupe: dedupe, Upload: upload, OnlyCal: onlyCal, State: "queued"})
 	a.mu.Unlock()
 	a.saveJobs()
 	select {
@@ -221,7 +224,11 @@ func (a *App) runJob(j *Job) {
 		for _, fo := range folders {
 			path := fo.Path
 			var id int64
-			contacts := strings.HasPrefix(fo.Class, "IPF.Contact") || strings.HasPrefix(fo.Class, "IPF.Appointment") || strings.HasPrefix(fo.Class, "IPF.Task")
+			plan := strings.HasPrefix(fo.Class, "IPF.Appointment") || strings.HasPrefix(fo.Class, "IPF.Task")
+			contacts := plan || strings.HasPrefix(fo.Class, "IPF.Contact")
+			if j.OnlyCal && !plan {
+				continue
+			}
 			switch {
 			case contacts:
 			case j.Merge && len(path) > 0 && standard[strings.ToLower(path[0])] != 0:
@@ -263,6 +270,7 @@ func (a *App) runJob(j *Job) {
 	type parsed struct {
 		msgs                []*store.Incoming
 		people              []store.Person
+		plans               []planned
 		n, bad, skip, cards int
 		copies              int
 		err                 error
@@ -284,7 +292,7 @@ func (a *App) runJob(j *Job) {
 				go func() {
 					defer wg.Done()
 					for i := range next {
-						in, contacts, st, err := a.readUnit(f, part[i])
+						in, contacts, plan, st, err := a.readUnit(f, part[i])
 						mu.Lock()
 						switch st {
 						case 'm':
@@ -293,6 +301,8 @@ func (a *App) runJob(j *Job) {
 						case 'c':
 							p.people = append(p.people, contacts...)
 							p.cards++
+						case 'p':
+							p.plans = append(p.plans, plan)
 						case 's':
 							p.skip++
 						case 'b':
@@ -328,7 +338,7 @@ func (a *App) runJob(j *Job) {
 			fail(p.err)
 			return
 		}
-		added, dup := 0, p.copies
+		added, dup, plans := 0, p.copies, 0
 		err := a.S.Tx(func(tx *sql.Tx) error {
 			for _, m := range p.msgs {
 				if j.Dedupe {
@@ -359,6 +369,17 @@ func (a *App) runJob(j *Job) {
 					return err
 				}
 			}
+			for _, x := range p.plans {
+				ok, err := addImported(tx, x.event, x.task)
+				if err != nil {
+					return err
+				}
+				if ok {
+					plans++
+				} else {
+					dup++
+				}
+			}
 			for _, c := range p.people {
 				a.S.SeeContact(tx, c, true)
 			}
@@ -375,6 +396,7 @@ func (a *App) runJob(j *Job) {
 			j.Duplicates += dup
 			j.Skipped += p.skip
 			j.Contacts += p.cards
+			j.Events += plans
 			j.Unreadable += p.bad
 			if s := time.Since(t0).Seconds(); s > 0 {
 				j.Rate = int(float64(j.Done-d0) / s)
@@ -402,33 +424,55 @@ func (a *App) runJob(j *Job) {
 		}
 	})
 	a.saveJobs()
+	a.calChanged()
 	a.Event("mail", nil)
 }
 
-// readUnit parses one PST item. The status is 'm'ail, 'c'ontact, 's'kipped,
+// planned is an appointment or a task.
+type planned struct {
+	event *cal.Event
+	task  *Task
+}
+
+// readUnit parses one PST item. The status is 'm'ail, 'c'ontact, 'p'lanned, 's'kipped,
 // 'b'ad item, or 'e'rror writing to disk.
-func (a *App) readUnit(f *pst.File, u unit) (in *store.Incoming, people []store.Person, st byte, err error) {
+func (a *App) readUnit(f *pst.File, u unit) (in *store.Incoming, people []store.Person, plan planned, st byte, err error) {
 	defer func() { // one corrupt item must not end a 30 GB import
 		if r := recover(); r != nil {
-			in, people, st, err = nil, nil, 'b', nil
+			in, people, plan, st, err = nil, nil, planned{}, 'b', nil
 		}
 	}()
 	m, err := f.Message(u.id)
 	if err != nil {
-		return nil, nil, 'b', nil
+		return nil, nil, plan, 'b', nil
 	}
 	if len(m.Contact) > 0 {
 		for _, c := range m.Contact {
 			people = append(people, store.Person{Name: c.Name, Email: c.Email})
 		}
-		return nil, people, 'c', nil
+		return nil, people, plan, 'c', nil
+	}
+	if m.Event != nil || m.Task != nil {
+		notes := strings.TrimSpace(m.Text)
+		if notes == "" {
+			notes = strings.TrimSpace(mimex.Text(m.HTML))
+		}
+		if len(notes) > 100000 {
+			notes = strings.ToValidUTF8(notes[:100000], "")
+		}
+		if m.Event != nil {
+			plan.event = a.eventFromPST(m, notes)
+		} else {
+			plan.task = a.taskFromPST(m, notes)
+		}
+		return nil, nil, plan, 'p', nil
 	}
 	if !isMail(m.Class) || u.folder == 0 {
-		return nil, nil, 's', nil
+		return nil, nil, plan, 's', nil
 	}
 	in, err = a.fromPST(m)
 	if err != nil {
-		return nil, nil, 'e', err
+		return nil, nil, plan, 'e', err
 	}
 	in.Folder = u.folder
 	if in.Folder == store.Drafts {
@@ -436,7 +480,7 @@ func (a *App) readUnit(f *pst.File, u unit) (in *store.Incoming, people []store.
 	}
 	in.Dedupe = strings.Join([]string{u.key, m.MessageID, m.Subject, m.Date.UTC().Format(time.RFC3339Nano), m.From.Email, fmt.Sprint(len(m.HTML), len(m.Text), len(m.Attach))}, "\x00")
 	in.ID = store.NextID(in.Date, in.Dedupe)
-	return in, nil, 'm', nil
+	return in, nil, plan, 'm', nil
 }
 
 func toPerson(x pst.Address) store.Person {

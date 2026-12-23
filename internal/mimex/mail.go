@@ -3,9 +3,11 @@ package mimex
 import (
 	"bytes"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"io"
 	"mime"
+	"mime/multipart"
 	"net/mail"
 	"net/textproto"
 	"path/filepath"
@@ -138,6 +140,54 @@ func NewMessageID(from string) string {
 		host = from[i+1:]
 	}
 	return "<" + hex.EncodeToString(b) + "@" + host + ">"
+}
+
+// WriteInvite renders a calendar message. Calendars want the invitation as one
+// of the alternatives of the text, not as an attachment.
+func (m *Mail) WriteInvite(w io.Writer, method, ics string) error {
+	list := func(typ string) string {
+		var out []string
+		for _, a := range addrs(m.To, typ) {
+			out = append(out, a.String())
+		}
+		return strings.Join(out, ",\r\n ")
+	}
+	var b bytes.Buffer
+	head := func(k, v string) {
+		if v != "" {
+			b.WriteString(k + ": " + v + "\r\n")
+		}
+	}
+	head("From", (&mail.Address{Name: oneLine(m.From.Name), Address: oneLine(m.From.Email)}).String())
+	head("To", list("to"))
+	head("Cc", list("cc"))
+	head("Subject", mime.QEncoding.Encode("utf-8", oneLine(m.Subject)))
+	head("Date", m.Date.Format(time.RFC1123Z))
+	head("Message-Id", oneLine(m.MessageID))
+	head("In-Reply-To", oneLine(m.InReplyTo))
+	head("References", oneLine(m.Refs))
+	head("MIME-Version", "1.0")
+	p := multipart.NewWriter(&b)
+	head("Content-Type", `multipart/alternative; boundary="`+p.Boundary()+`"`)
+	b.WriteString("\r\n")
+	text := m.Text
+	if text == "" {
+		text = Text(m.HTML)
+	}
+	for _, x := range [][2]string{{"text/plain; charset=utf-8", text}, {"text/html; charset=utf-8", m.HTML}, {"text/calendar; charset=utf-8; method=" + method, ics}} {
+		pw, err := p.CreatePart(textproto.MIMEHeader{"Content-Type": {x[0]}, "Content-Transfer-Encoding": {"base64"}})
+		if err != nil {
+			return err
+		}
+		for s := base64.StdEncoding.EncodeToString([]byte(x[1])); s != ""; {
+			n := min(76, len(s))
+			io.WriteString(pw, s[:n]+"\r\n")
+			s = s[n:]
+		}
+	}
+	p.Close()
+	_, err := w.Write(b.Bytes())
+	return err
 }
 
 // Write renders a message for sending. Bcc recipients are left out on purpose.

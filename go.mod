@@ -9,6 +9,7 @@ require (
 	github.com/klippa-app/go-pdfium v1.22.0
 	github.com/mattn/go-sqlite3 v1.14.55
 	github.com/richardlehane/mscfb v1.0.10
+	github.com/teambition/rrule-go v1.8.2
 	github.com/tetratelabs/wazero v1.12.0
 	golang.org/x/crypto v0.61.0
 	golang.org/x/net v0.65.0

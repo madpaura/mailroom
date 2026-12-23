@@ -120,6 +120,14 @@ func (s *Server) Handler() http.Handler {
 	h("GET /api/export/file", s.exported)
 	h("POST /api/backup", s.backup)
 	h("GET /api/row/{id}", s.row)
+	h("GET /api/calendar", s.calendar)
+	h("GET /api/calendar.ics", s.exportCalendar)
+	h("POST /api/calendar/import", s.importCalendar)
+	h("GET /api/event/{id}", s.event)
+	h("POST /api/event", s.saveEvent)
+	h("POST /api/invite", s.answer)
+	h("GET /api/tasks", s.tasks)
+	h("POST /api/task", s.saveTask)
 	h("GET /api/alerts", s.alerts)
 	h("POST /api/alerts", s.setAlerts)
 	h("GET /api/upload", s.uploadState)
@@ -358,7 +366,7 @@ func (s *Server) boot(w http.ResponseWriter, r *http.Request) (any, error) {
 	if set == "" {
 		set = "{}"
 	}
-	return map[string]any{"folders": fs, "labels": labels, "accounts": acc, "rules": s.A.Rules(), "jobs": s.A.Jobs(), "exports": s.A.Exports(), "backup": s.A.Backup(), "filesLeft": s.A.FilesLeft(),
+	return map[string]any{"folders": fs, "labels": labels, "accounts": acc, "rules": s.A.Rules(), "jobs": s.A.Jobs(), "exports": s.A.Exports(), "backup": s.A.Backup(), "filesLeft": s.A.FilesLeft(), "tasksDue": s.A.TasksDue(),
 		"settings": json.RawMessage(set), "version": s.Version, "password": s.S.Setting("password") != ""}, nil
 }
 
@@ -435,7 +443,7 @@ func (s *Server) msg(w http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, err
 	}
 	_, remote := mimex.Clean(m.HTML, nil)
-	return map[string]any{"id": m.ID, "folder": m.Folder, "subject": m.Subject, "from": m.From, "to": m.To, "date": m.Date.Unix(),
+	return map[string]any{"invite": s.A.InviteIn(m), "id": m.ID, "folder": m.Folder, "subject": m.Subject, "from": m.From, "to": m.To, "date": m.Date.Unix(),
 		"files": m.Files, "remote": remote, "raw": m.Raw != "", "headers": m.Headers, "unsubscribe": unsubscribe(m.Headers), "messageId": m.MessageID}, nil
 }
 
@@ -883,10 +891,11 @@ func (s *Server) duplicates(w http.ResponseWriter, r *http.Request) (any, error)
 
 func (s *Server) importPST(w http.ResponseWriter, r *http.Request) (any, error) {
 	var in struct {
-		Path   string `json:"path"`
-		Merge  bool   `json:"merge"`
-		Dedupe bool   `json:"dedupe"`
-		Cancel int64  `json:"cancel"`
+		Path    string `json:"path"`
+		Merge   bool   `json:"merge"`
+		Dedupe  bool   `json:"dedupe"`
+		OnlyCal bool   `json:"onlyCal"`
+		Cancel  int64  `json:"cancel"`
 	}
 	if err := decode(r, &in); err != nil {
 		return nil, err
@@ -895,7 +904,7 @@ func (s *Server) importPST(w http.ResponseWriter, r *http.Request) (any, error) 
 		s.A.CancelJob(in.Cancel)
 		return map[string]any{}, nil
 	}
-	if err := s.A.Import(filepath.Clean(in.Path), in.Merge, in.Dedupe, false); err != nil {
+	if err := s.A.Import(filepath.Clean(in.Path), in.Merge, in.Dedupe, false, in.OnlyCal); err != nil {
 		return nil, bad("%v", err)
 	}
 	return map[string]any{}, nil
@@ -958,7 +967,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) (any, error) {
 		if err := os.Rename(tmp, p); err != nil {
 			return nil, err
 		}
-		if err := s.A.Import(p, q.Get("merge") == "1", q.Get("dedupe") == "1", true); err != nil {
+		if err := s.A.Import(p, q.Get("merge") == "1", q.Get("dedupe") == "1", true, q.Get("cal") == "1"); err != nil {
 			return nil, bad("%v", err)
 		}
 	}

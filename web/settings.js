@@ -178,7 +178,7 @@ function labels(el) {
 
 // ---- import ----
 const ups = new Map(); // name -> {file, have, state}
-let jobsEl, upsEl, expEl, merge = true, dedupe = true, from = 'all', bin = false;
+let jobsEl, upsEl, expEl, merge = true, dedupe = true, onlyCal = false, from = 'all', bin = false;
 export function jobsChanged() { if (jobsEl?.isConnected) { drawJobs(); drawExports(); } }
 function importer(el) {
   const file = h('input', { type: 'file', multiple: true, accept: '.pst,.ost', hidden: true, onchange: () => { add([...file.files]); file.value = ''; } });
@@ -186,7 +186,8 @@ function importer(el) {
   jobsEl = h('div'); upsEl = h('div'); expEl = h('div');
   put(el, h('h3', {}, 'Import Outlook files'), h('p.lead', {}, 'Close Outlook before you start. Your files are only read, never changed. Importing the same file twice adds nothing twice.'), zone,
     opt('Combine with my folders', 'Inbox goes into Inbox, Sent Items into Sent, and so on. When off, each file keeps its own top folder.', tick(merge, v => { merge = v; })),
-    opt('Leave out duplicates', 'An email that is already here is not added again, even from another file or folder. One copy stays: in your own folder if there is one, before the Inbox and Trash.', tick(dedupe, v => { dedupe = v; })), upsEl, jobsEl,
+    opt('Leave out duplicates', 'An email that is already here is not added again, even from another file or folder. One copy stays: in your own folder if there is one, before the Inbox and Trash.', tick(dedupe, v => { dedupe = v; })),
+    opt('Calendar and tasks only', 'Quick way to add the calendar from a file whose mail you imported before.', tick(onlyCal, v => { onlyCal = v; })), upsEl, jobsEl,
     opt('Duplicates in mail you already have', 'Extra copies move to Trash. Copies in Drafts, Spam and Trash are not touched.', h('button.btn', { type: 'button', onclick: e => clean(e.currentTarget) }, 'Find duplicates')),
     h('h3', {}, 'Export to Outlook'), h('p.lead', {}, 'Makes a .pst file that Outlook can open. You can also export selected emails, a search or a folder from their own menus.'),
     opt('What to export', 'A folder includes its subfolders.', h('div.row2', {}, pick(from, [['all', 'All mail'], ...S.boot.folders.filter(f => f.kind !== 'outbox').map(f => [f.id, folderPath(f)])], v => { from = v; again(); }), h('button.btn.primary', { type: 'button', onclick: () => exportMail(from === 'all' ? { whole: true, bin } : { folder: +from }) }, 'Export'))),
@@ -217,7 +218,7 @@ function drawExports() {
     files.length > 0 && h('p.note', {}, 'In Outlook: File, Open & Export, Open Outlook Data File. These files take up space until you delete them here.')].filter(Boolean));
 }
 function add(files) {
-  for (const f of files) { if (!/\.(pst|ost)$/i.test(f.name)) { toast(f.name + ' is not an Outlook data file.'); continue; } if (!ups.has(f.name)) ups.set(f.name, { file: f, have: 0, state: 'wait', merge, dedupe }); }
+  for (const f of files) { if (!/\.(pst|ost)$/i.test(f.name)) { toast(f.name + ' is not an Outlook data file.'); continue; } if (!ups.has(f.name)) ups.set(f.name, { file: f, have: 0, state: 'wait', merge, dedupe, onlyCal }); }
   drawUps(); pump();
 }
 let pumping = false;
@@ -230,7 +231,7 @@ async function pump() {
     const from = u.have;
     while (u.state === 'up' && u.have < f.size) {
       try {
-        const r = await api(`${q}&offset=${u.have}&merge=${u.merge ? 1 : 0}&dedupe=${u.dedupe ? 1 : 0}`, undefined, { method: 'PUT', headers: { 'X-Mailroom': '1' }, body: f.slice(u.have, u.have + 16777216) });
+        const r = await api(`${q}&offset=${u.have}&merge=${u.merge ? 1 : 0}&dedupe=${u.dedupe ? 1 : 0}&cal=${u.onlyCal ? 1 : 0}`, undefined, { method: 'PUT', headers: { 'X-Mailroom': '1' }, body: f.slice(u.have, u.have + 16777216) });
         u.have = r.have; tries = 0; u.speed = (u.have - from) / ((Date.now() - t0) / 1000);
       } catch (e) { if (e.final || e.name === 'NotReadableError' || ++tries > 20) { u.state = 'fail'; u.error = e.message; } else await new Promise(r => setTimeout(r, Math.min(30000, 1000 * tries))); }
       drawUps();
@@ -249,9 +250,9 @@ function drawUps() {
 addEventListener('beforeunload', e => { if ([...ups.values()].some(u => u.state === 'up')) e.preventDefault(); });
 function drawJobs() {
   const ST = { queued: 'Waiting', running: 'Importing', done: 'Finished', failed: 'Stopped by a problem', cancelled: 'Cancelled' };
-  fill(jobsEl, ...[...S.boot.jobs].reverse().map(j => h('div.item.col', {}, h('div.row2', {}, h('b.grow', {}, j.name), h('span.stt.' + j.state, {}, ST[j.state]), ['failed', 'cancelled'].includes(j.state) && h('button.link', { type: 'button', onclick: async () => { await api('import', { cancel: j.id }).catch(oops); api('import', { path: j.path, merge: j.merge, dedupe: j.dedupe }).catch(oops); } }, 'Resume'), h('button.link', { type: 'button', onclick: () => api('import', { cancel: j.id }).catch(oops) }, j.state === 'running' ? 'Cancel' : 'Clear')),
+  fill(jobsEl, ...[...S.boot.jobs].reverse().map(j => h('div.item.col', {}, h('div.row2', {}, h('b.grow', {}, j.name), h('span.stt.' + j.state, {}, ST[j.state]), ['failed', 'cancelled'].includes(j.state) && h('button.link', { type: 'button', onclick: async () => { await api('import', { cancel: j.id }).catch(oops); api('import', { path: j.path, merge: j.merge, dedupe: j.dedupe, onlyCal: j.onlyCal }).catch(oops); } }, 'Resume'), h('button.link', { type: 'button', onclick: () => api('import', { cancel: j.id }).catch(oops) }, j.state === 'running' ? 'Cancel' : 'Clear')),
     j.state === 'running' && h('progress', { max: j.total || 1, value: j.done }),
-    h('p', {}, j.state === 'queued' ? '' : `${num(j.added)} messages added` + (j.state === 'running' ? ` · ${num(j.done)} of ${num(j.total)} read` + (j.rate ? ` · ${left((j.total - j.done) / j.rate)}` : '') : '') + (j.duplicates ? ` · ${num(j.duplicates)} duplicates left out` : '') + (j.contacts ? ` · ${num(j.contacts)} contacts` : '') + (j.skipped ? ` · ${num(j.skipped)} calendar, task or other items left out` : '') + (j.unreadable ? ` · ${num(j.unreadable)} could not be read` : '')),
+    h('p', {}, j.state === 'queued' ? '' : (j.onlyCal ? 'Calendar and tasks' : `${num(j.added)} messages added`) + (j.events ? ` · ${num(j.events)} events and tasks added` : '') + (j.state === 'running' ? ` · ${num(j.done)} of ${num(j.total)} read` + (j.rate ? ` · ${left((j.total - j.done) / j.rate)}` : '') : '') + (j.duplicates ? ` · ${num(j.duplicates)} duplicates left out` : '') + (j.contacts ? ` · ${num(j.contacts)} contacts` : '') + (j.skipped ? ` · ${num(j.skipped)} notes, journal or other items left out` : '') + (j.unreadable ? ` · ${num(j.unreadable)} could not be read` : '')),
     j.error && h('p.bad', {}, j.error))));
 }
 async function browse(dir) {
@@ -262,6 +263,6 @@ async function browse(dir) {
     fill(list, ...[r.parent !== r.dir && h('button', { type: 'button', onclick: () => go(r.parent) }, icon('back', 18), 'Up one level'), ...r.entries.map(e => e.dir ? h('button', { type: 'button', onclick: () => go(e.path) }, icon('folder', 18), e.name) : h('label', {}, h('input', { type: 'checkbox', checked: sel.has(e.path), onchange: x => x.target.checked ? sel.add(e.path) : sel.delete(e.path) }), h('b.grow', {}, e.name), size(e.size)))].filter(Boolean));
     if (!r.entries.length) list.append(h('p.note', {}, 'No folders or Outlook files here.'));
   };
-  d = dialog('Choose Outlook files', h('div', {}, path, list), [{ text: 'Cancel' }, { text: 'Import selected', primary: true, run: async () => { if (!sel.size) { toast('Tick at least one file.'); return false; } for (const p of sel) await api('import', { path: p, merge, dedupe }); } }]);
+  d = dialog('Choose Outlook files', h('div', {}, path, list), [{ text: 'Cancel' }, { text: 'Import selected', primary: true, run: async () => { if (!sel.size) { toast('Tick at least one file.'); return false; } for (const p of sel) await api('import', { path: p, merge, dedupe, onlyCal }); } }]);
   go(dir);
 }

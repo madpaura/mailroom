@@ -37,6 +37,9 @@ type Compose struct {
 	Later     bool           `json:"later,omitempty"`  // sent at a time the user picked
 	Remind    int64          `json:"remind,omitempty"` // seconds to wait for a reply before asking
 
+	Cal    string `json:"cal,omitempty"`    // an invitation or an answer to one, as iCalendar
+	Method string `json:"method,omitempty"` // what kind it is
+
 	auto    bool
 	replyTo store.Person
 }
@@ -202,7 +205,12 @@ func (a *App) queue(c *Compose, at time.Time, replace int64) (int64, error) {
 		}
 	}
 	var eml bytes.Buffer
-	if err := m.Write(&eml, extra); err != nil {
+	if c.Cal != "" {
+		err = m.WriteInvite(&eml, c.Method, c.Cal)
+	} else {
+		err = m.Write(&eml, extra)
+	}
+	if err != nil {
 		return 0, err
 	}
 	sha, _, err := a.S.SaveFile(&eml)

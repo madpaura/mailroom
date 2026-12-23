@@ -47,17 +47,19 @@ type App struct {
 	S   *store.Store
 	key []byte
 
-	mu      sync.Mutex
-	subs    map[chan []byte]bool
-	status  map[int64]*Account // LastSync, LastError, Syncing only
-	jobs    []*Job
-	export  *Export
-	bak     backupRun
-	pushMu  sync.Mutex
-	unread  int // messages whose attachments still have to be read
-	kickOut chan struct{}
-	kickImp chan struct{}
-	Now     func() time.Time
+	mu       sync.Mutex
+	subs     map[chan []byte]bool
+	status   map[int64]*Account // LastSync, LastError, Syncing only
+	jobs     []*Job
+	export   *Export
+	bak      backupRun
+	pushMu   sync.Mutex
+	agenda   []alarm // reminders until agendaTo; nil when it has to be worked out
+	agendaTo int64
+	unread   int // messages whose attachments still have to be read
+	kickOut  chan struct{}
+	kickImp  chan struct{}
+	Now      func() time.Time
 
 	BackupDir string // offered as the backup folder until the user picks one
 }
@@ -91,6 +93,7 @@ func (a *App) Start() {
 	go a.S.Warm()
 	go a.backupLoop()
 	go a.laterLoop()
+	go a.alarmLoop()
 	go a.fileTextLoop()
 	go func() {
 		for {

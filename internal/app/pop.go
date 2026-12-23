@@ -341,6 +341,9 @@ func (a *App) receive(ac *Account, uid string, raw []byte, rules []*Rule, first 
 	if err != nil || !stored {
 		return nil, err
 	}
+	if !first {
+		a.calendarMail(in)
+	}
 	return in, nil
 }
 

@@ -1,7 +1,8 @@
 // The reading pane: one conversation, newest message open.
 import { h, icon, btn, $, api, when, whenLong, size, avatar, toast, oops, menu, dialog } from './util.js';
-import { S, pane, act, exportMail, del, closeConv, snoozeMenu, remind, step, folder, pickFolder, pickLabel, saveSettings, key } from './app.js';
+import { S, pane, act, exportMail, del, closeConv, snoozeMenu, remind, step, folder, pickFolder, pickLabel, saveSettings, key, fromMail } from './app.js';
 import { composeFrom, resume } from './composer.js';
+import { inviteCard } from './calendar.js';
 import { pickTime, soonIn } from './later.js';
 import { openSettings } from './settings.js';
 
@@ -78,6 +79,7 @@ function card(m, openNow) {
     const more = e => menu(e.currentTarget, [
       { text: 'Reply all', icon: 'replyall', run: () => composeFrom('all', m.id) }, { text: 'Forward', icon: 'forward', run: () => composeFrom('forward', m.id) }, { sep: 1 },
       m.folder === 3 && { text: m.at ? 'Change reply reminder…' : 'Remind me if nobody replies…', icon: 'clock', run: () => pickTime(c.querySelector('.mh .ib:last-child'), 'Remind me if nobody replies by', t => { m.at = t; remind(m.id, t).then(() => draw(true)); }, { ok: 'Remind me', more: [m.at && { text: 'Stop waiting for a reply', icon: 'x', run: () => { m.at = 0; remind(m.id, 0).then(() => draw(true)); } }] }) },
+      { text: 'Make a task…', icon: 'check', run: () => fromMail(m.id, 'task') }, { text: 'Make an event…', icon: 'calendar', run: () => fromMail(m.id, 'event') }, { sep: 1 },
       { text: 'Print or save as PDF', icon: 'print', run: () => print(m.id, pics) }, d.raw && { text: 'Download original', icon: 'dl', run: () => { location.href = `api/msg/${m.id}/source`; } },
       { text: 'Export to PST', icon: 'dl', run: () => exportMail({ ids: [m.id] }) },
       d.headers && { text: 'Show headers', icon: 'key', run: () => dialog('Message headers', h('pre.hdr', {}, d.headers), [], 'big') }, { text: 'Create a rule from this…', icon: 'rule', run: () => openSettings('rules', { from: d.from.email, name: d.from.name }) }]);
@@ -91,6 +93,7 @@ function card(m, openNow) {
       m.folder === 3 && m.at > 0 && h('div.banner', {}, icon('clock', 18), h('span.grow', {}, 'You get a reminder if nobody replies by ' + soonIn(new Date(m.at * 1000)) + '.'), h('button.link', { type: 'button', onclick: () => { m.at = 0; remind(m.id, 0).then(() => draw(true)); } }, 'Cancel')),
       m.error && h('div.banner.bad', {}, h('span.grow', {}, 'Not sent: ' + m.error), h('button.link', { type: 'button', onclick: () => api('retry', { id: m.id }).then(() => toast('Trying again.')).catch(oops) }, 'Try again'), h('button.link', { type: 'button', onclick: () => api('unsend', { id: m.id }).then(x => { closeConv(); resume(x); }).catch(oops) }, 'Edit')),
       d.remote > 0 && !pics && h('div.banner', {}, icon('image', 18), h('span.grow', {}, 'Pictures from the internet are not loaded, so the sender cannot tell you opened this.'), h('button.link', { type: 'button', onclick: show }, 'Show pictures'), d.from.email && h('button.link', { type: 'button', onclick: () => { saveSettings({ trusted: [...S.set.trusted, d.from.email.toLowerCase()] }); show(); } }, 'Always for this sender')),
+      d.invite && inviteCard(d.invite, m.id, () => { msgs.delete(m.id); draw(true); }),
       frame, files.length && h('div.files', {}, h('div.fh', {}, `${files.length} attachment${files.length > 1 ? 's' : ''}`), files.map(attachment))].filter(Boolean));
   };
   draw(openNow);

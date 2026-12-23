@@ -45,7 +45,9 @@ Close Outlook first. Then in Settings, Import and export, either
 
 Each file is read once. The import copies every message, attachment and search entry into the database in `data`, and Mailroom never opens the PST again, so PST files do not slow it down. When the import shows "Finished" you can delete the copy from `pst`; keep the original somewhere as a backup.
 
-Plan for free disk space of about twice the size of your PST files while uploading, and a little over their size afterwards. Imports survive a restart. Importing a file again adds nothing twice. Calendar entries, tasks and notes are left out.
+Plan for free disk space of about twice the size of your PST files while uploading, and a little over their size afterwards. Imports survive a restart. Importing a file again adds nothing twice. Appointments and tasks go to the [calendar and task list](#calendar-tasks-and-invitations). Notes and journal entries are left out, and the import shows how many.
+
+Did you import a file before Mailroom had a calendar? Turn on "Calendar and tasks only" and import it again. That skips the mail, so it is quick.
 
 ### Duplicates
 
@@ -107,6 +109,15 @@ To do the same with new mail automatically, press **Create rule** above the sear
 Settings, Appearance has the font, theme and background: a colour, one of the pictures that come with Mailroom, or your own. Transparency sets how much of it shows through. Your own picture is stored in the `data` folder.
 
 The fonts are under the SIL Open Font License, see [THIRD-PARTY.md](THIRD-PARTY.md).
+
+## Calendar, tasks and invitations
+
+- **Calendar** has month, week, day and agenda views. Click an empty slot to add an event, or drag over the time it should take. Drag an event to move it, or its lower edge to make it longer. Events can repeat, remind you, and have guests, who get an invitation by e-mail.
+- **Invitations** you receive show a card above the message with the time, what else you have then, and Accept, Maybe and Decline. The organizer gets your answer in the format Outlook, Google and others understand. Invitations from people you have written to appear in the calendar right away as not answered; those from strangers only after you answer. Changes and cancellations from the organizer update the calendar.
+- **Tasks** can have a due date, a reminder and repeat. "Make a task" in a message's menu keeps a link to that message.
+- **Other calendars**: the menu at the top right of the calendar imports and exports `.ics` files, for example from Google. That is a one-time copy; Mailroom does not stay in sync with an online calendar.
+
+Reminders come as alerts on the devices you turned on under Settings, Alerts and app.
 
 ## Snooze, send later and reply reminders
 

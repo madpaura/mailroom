@@ -74,6 +74,9 @@ CREATE TRIGGER IF NOT EXISTS m_moved AFTER UPDATE OF folder ON messages WHEN old
   DELETE FROM snoozed WHERE msg=new.id; DELETE FROM pinned WHERE msg=new.id; END;
 CREATE TRIGGER IF NOT EXISTS m_gone AFTER DELETE ON messages BEGIN
   DELETE FROM snoozed WHERE msg=old.id; DELETE FROM pinned WHERE msg=old.id; DELETE FROM followup WHERE msg=old.id; END;
+CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, uid TEXT NOT NULL UNIQUE, first INTEGER NOT NULL, last INTEGER NOT NULL, data TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS e_last ON events(last);
+CREATE TABLE IF NOT EXISTS tasks(id INTEGER PRIMARY KEY, uid TEXT NOT NULL UNIQUE, due TEXT NOT NULL, done INTEGER NOT NULL, remind INTEGER NOT NULL, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, expires INTEGER NOT NULL) WITHOUT ROWID;
 CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(subject, sender, people, body, files,
   content='', contentless_delete=1, tokenize="unicode61 remove_diacritics 2", prefix='2 3 4');

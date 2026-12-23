@@ -2,6 +2,7 @@ package pst
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"strings"
@@ -350,7 +351,8 @@ func (p *File) loadNamed() {
 	if err != nil {
 		return
 	}
-	entries, strs := ps.bytes(3), ps.bytes(4)
+	entries, strs, guids := ps.bytes(3), ps.bytes(4), ps.bytes(2)
+	meeting := "\x90\xda\xd8\x6e\x0b\x45\x1b\x10\x98\xda\x00\xaa\x00\x3f\x13\x05"
 	for ; len(entries) >= 8; entries = entries[8:] {
 		id, g, idx := le.Uint32(entries), le.Uint16(entries[4:]), le.Uint16(entries[6:])
 		npid := 0x8000 + idx
@@ -362,6 +364,13 @@ func (p *File) loadNamed() {
 				}
 			}
 			continue
+		}
+		if k := 16 * (int(g>>1) - 3); k >= 0 && k+16 <= len(guids) && string(guids[k:k+16]) == meeting {
+			p.named[fmt.Sprintf("meeting:%x", id)] = npid
+			continue
+		}
+		if id >= 0x8100 && id < 0x8600 { // appointments, tasks and reminders
+			p.named[fmt.Sprintf("%x", id)] = npid
 		}
 		switch id {
 		case 0x8083:

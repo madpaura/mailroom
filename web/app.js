@@ -4,6 +4,7 @@ import { showConv, clearReader, forget, prefetch, readerKey, refreshConv } from 
 import { compose, composeFrom, composeWith } from './composer.js';
 import { start as startAlerts, showNote, badge } from './alerts.js';
 import { pickTime, soon, soonIn } from './later.js';
+import { planner, plannerChanged, plannerKey, editTask, editWith } from './calendar.js';
 import { openSettings, jobsChanged, backupChanged, filesChanged } from './settings.js';
 
 export const S = { boot: null, view: '1', filter: '', q: '', rows: [], next: 0, terms: [], sel: new Set(), all: false, cur: 0, open: 0, focus: -1, set: {} };
@@ -16,6 +17,8 @@ export function backdrop(v) {
   return kind === 'pic' && PICTURES[name] ? `url("bg/${name}.webp")` : kind === 'own' ? `url("api/background?v=${encodeURIComponent(name)}")` : kind === 'blend' && BLENDS[name] || (/^#[0-9a-f]{6}$/i.test(kind) ? `linear-gradient(${kind},${kind})` : '');
 }
 const VIRTUAL = { starred: ['Starred', 'star'], unread: ['Unread', 'mail'], all: ['All mail', 'all'] };
+const PLAN = { calendar: ['Calendar', 'calendar'], tasks: ['Tasks', 'check'] };
+export const planning = () => !!PLAN[S.view] && !S.q;
 const KIND = { inbox: 'inbox', sent: 'send', drafts: 'drafts', outbox: 'outbox', archive: 'archive', spam: 'spam', trash: 'trash', snoozed: 'clock' };
 const wide = matchMedia('(min-width: 1000px)');
 const split = () => S.set.pane !== 'off' && wide.matches;
@@ -104,6 +107,7 @@ function shell() {
   el.scroll.append(el.space);
   el.reader = h('section.reader', { 'aria-label': 'Message' });
   el.list = h('section.list', { 'aria-label': 'Messages' }, el.bar, el.scroll);
+  el.plan = h('section.plan', { 'aria-label': 'Calendar', hidden: true });
   el.grip = h('div.grip', { 'aria-hidden': 'true' });
   el.sync = btn('sync', 'Check for new mail', () => { api('account', { do: 'sync', account: {} }).catch(oops); if (!S.boot.accounts.some(a => a.receive)) openSettings('accounts'); });
   $('#app').replaceChildren(
@@ -111,7 +115,7 @@ function shell() {
       h('a.brand', { href: '#/f/1' }, h('img', { src: 'icon.svg', width: '30', height: '30', alt: '' }), h('span', {}, 'Mailroom')),
       h('form.find', { role: 'search', onsubmit: e => { e.preventDefault(); runSearch(); } }, icon('search'), el.q, btn('x', 'Clear search', clearSearch, 'clr'), btn('tune', 'Search options', advanced), el.quick),
       h('div.right', {}, el.sync, btn('gear', 'Settings', () => openSettings()))),
-    h('div.body', {}, el.nav, h('div.shade', { onclick: () => document.body.classList.remove('nav-open') }), h('main', {}, el.list, el.grip, el.reader)));
+    h('div.body', {}, el.nav, h('div.shade', { onclick: () => document.body.classList.remove('nav-open') }), h('main', {}, el.list, el.grip, el.reader, el.plan)));
   const w = localStorage.getItem('listw'); if (w) el.list.style.setProperty('--listw', w);
   el.grip.addEventListener('pointerdown', e => {
     el.grip.setPointerCapture(e.pointerId); document.body.classList.add('drag');
@@ -152,6 +156,7 @@ export function drawNav() {
   fill(el.nav, 
     h('button.new', { type: 'button', onclick: () => compose() }, icon('pen'), h('span', {}, 'Compose')),
     ...[item(by('inbox'), 0), virt('starred'), by('snoozed').total ? item(by('snoozed'), 0) : [], virt('unread'), item(by('drafts'), 0), item(by('sent'), 0), by('outbox').total ? item(by('outbox'), 0) : [], item(by('archive'), 0), virt('all'), item(by('spam'), 0), item(by('trash'), 0)].flat(9),
+    h('div.nh', {}, h('span.grow', {}, 'Planner')), ...Object.keys(PLAN).map(v => h('a.nv' + (v === 'tasks' && b.tasksDue ? '.has' : ''), { href: '#/' + v, 'data-v': v }, h('span.tw'), icon(PLAN[v][1]), h('span.grow', {}, PLAN[v][0]), v === 'tasks' && b.tasksDue > 0 && h('b', { title: 'Due today or overdue' }, num(b.tasksDue)))),
     h('div.nh', {}, h('span.grow', {}, 'Folders'), btn('plus', 'New folder', () => newFolder(0))),
     ...custom.map(f => item(f, 0)).flat(9), !custom.length && h('p.nn', {}, 'Create folders to organize your mail.'),
     h('div.nh', {}, h('span.grow', {}, 'Labels'), btn('plus', 'New label', () => openSettings('labels'))),
@@ -168,7 +173,7 @@ export function drawNav() {
   document.title = (un ? `(${num(un)}) ` : '') + title() + ' · Mailroom';
 }
 const markNav = () => el.nav.querySelectorAll('.nv').forEach(a => { const on = !S.q && a.dataset.v === S.view; a.classList.toggle('on', on); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
-export const title = () => S.q ? 'Search results' : VIRTUAL[S.view]?.[0] || (S.view.startsWith('label:') ? S.boot.labels.find(l => 'label:' + l.id === S.view)?.name : folder(S.view)?.name) || 'Mail';
+export const title = () => S.q ? 'Search results' : (VIRTUAL[S.view] || PLAN[S.view])?.[0] || (S.view.startsWith('label:') ? S.boot.labels.find(l => 'label:' + l.id === S.view)?.name : folder(S.view)?.name) || 'Mail';
 export async function newFolder(parent) {
   const name = await ask(parent ? 'New folder in ' + folder(parent).name : 'New folder', '', 'Create');
   if (name) try { const r = await api('folder', { do: 'create', parent, name }); await refresh(); return r.id; } catch (e) { oops(e); }
@@ -205,6 +210,7 @@ const pool = new Map(), tail = h('div.more', { hidden: true }, 'Loading more…'
 const AHEAD = 120;
 const query = c => S.q ? `search?q=${encodeURIComponent(S.q)}&cursor=${c}` : `list?view=${S.view}&filter=${S.filter}&cursor=${c}`;
 async function fetchList(keep) {
+  if (planning()) return;
   const id = ++req;
   if (!keep) { S.rows = []; S.next = 0; S.sel.clear(); S.all = false; S.focus = -1; el.scroll.scrollTop = 0; el.list.classList.add('wait'); paint(); drawBar(); }
   try {
@@ -242,7 +248,7 @@ function measure() {
 export { measure };
 // paint draws only the rows on screen, so a folder of any size scrolls smoothly.
 function paint(fresh) {
-  if (!S.boot) return;
+  if (!S.boot || planning()) return;
   const n = S.rows.length;
   if (fresh === true) { pool.forEach(e => e.remove()); pool.clear(); }
   el.space.style.height = (n * rowH + (S.next ? 60 : 0)) + 'px';
@@ -332,12 +338,14 @@ function rowMenu(at, r) {
     one && { sep: 1 },
     { text: r.unread ? 'Mark as read' : 'Mark as unread', icon: r.unread ? 'mailopen' : 'mail', run: () => act(r.unread ? 'read' : 'unread', '', ids) },
     { text: 'Move to…', icon: 'folder', run: () => pickFolder(at, f => act('move', f, ids)) }, { text: 'Label as…', icon: 'label', run: () => pickLabel(at, r.labels || [], (n, on) => act(on ? 'label' : 'unlabel', n, ids)) },
+    one && { text: 'Make a task…', icon: 'check', run: () => fromMail(r.id, 'task') }, one && { text: 'Make an event…', icon: 'calendar', run: () => fromMail(r.id, 'event') },
     { text: 'Archive', icon: 'archive', run: () => act('move', '5', ids) }, CANSNOOZE(r) && { text: r.pin === 'noreply' ? 'Reply reminder…' : 'Snooze…', icon: 'clock', run: () => snoozeMenu(at, ids, r) }, { text: 'Delete', icon: 'trash', run: () => del(ids) }, { text: 'Export to PST', icon: 'dl', run: () => exportMail(chosen(ids)) }, { sep: 1 },
     one && r.fromEmail && { text: 'Find mail from ' + (r.fromName || r.fromEmail), icon: 'search', run: () => { el.q.value = 'from:' + r.fromEmail + ' '; runSearch(); } },
     one && r.fromEmail && { text: 'Create a rule from this…', icon: 'rule', run: () => openSettings('rules', { from: r.fromEmail, name: r.fromName }) },
   ]);
 }
 function drawBar() {
+  if (planning()) return;
   const n = S.sel.size, f = folder(S.view), some = n > 0;
   const box = h('input', { type: 'checkbox', 'aria-label': 'Select all', checked: some && n === S.rows.length, onclick: () => { some ? S.sel.clear() : S.rows.forEach(r => S.sel.add(r.id)); S.all = false; drawBar(); paint(true); } });
   box.indeterminate = some && n < S.rows.length;
@@ -494,6 +502,10 @@ function advanced() {
 // ---- routes ----
 function goTo(hash) { if (location.hash === hash) route(); else location.hash = hash; }
 export { goTo };
+// fromMail turns a message into a task or an event.
+export async function fromMail(id, what) {
+  try { const m = await api('msg/' + id), title = (m.subject || '').replace(/^((re|fw|fwd|aw|wg)\s*:\s*)+/i, ''); what === 'task' ? editTask({ id: 0, title, due: '', notes: '', mail: id }) : editWith({ title, guests: [] }); } catch (e) { oops(e); }
+}
 // arrive handles what brought the user here from outside: a mailto link, something shared, the app's shortcuts.
 function arrive() {
   const p = new URLSearchParams(location.search);
@@ -511,7 +523,7 @@ function arrive() {
 function route() {
   const [, a, ...b] = location.hash.split('/'), rest = b.join('/');
   document.body.classList.remove('nav-open'); closeMenu();
-  if (a === 'settings') { history.replaceState(null, '', S.last || '#/f/1'); if (!S.rows.length) route(); openSettings(b[0] || 'general'); return; }
+  if (a === 'settings') { history.replaceState(null, '', S.last || '#/f/1'); if (!S.rows.length && !planning()) route(); openSettings(b[0] || 'general'); return; }
   if (a === 'm') { // one message, from an alert
     history.replaceState(null, '', S.last || '#/f/1');
     api('row/' + b[0]).then(r => { S.skip = r; const to = '#/f/' + r.folder; if (S.view === String(r.folder) && !S.q && S.rows.length) { S.skip = null; open(S.rows.find(x => x.conv === r.conv) || r); } else goTo(to); }).catch(() => { toast('This message is no longer here.'); route(); });
@@ -519,21 +531,24 @@ function route() {
   }
   const old = S.view + '\n' + S.q;
   if (a === 'search' && rest) { S.q = decodeURIComponent(rest); el.q.value = S.q; el.q.form.classList.add('has'); S.view = 'all'; }
-  else { S.q = ''; el.q.value = ''; el.q.form.classList.remove('has'); S.view = a === 'f' && folder(b[0]) ? b[0] : a === 'label' ? 'label:' + b[0] : VIRTUAL[a] ? a : '1'; S.last = location.hash; }
+  else { S.q = ''; el.q.value = ''; el.q.form.classList.remove('has'); S.view = a === 'f' && folder(b[0]) ? b[0] : a === 'label' ? 'label:' + b[0] : VIRTUAL[a] || PLAN[a] ? a : '1'; S.last = location.hash; }
+  const plan = planning(); document.body.classList.toggle('planning', plan); el.plan.hidden = !plan;
+  if (plan) { closeConv(true); S.sel.clear(); S.rows = []; S.focus = -1; paint(true); planner(el.plan, S.view, rest); markNav(); document.title = title() + ' · Mailroom'; return; }
   if (old !== S.view + '\n' + S.q || !S.rows.length) { S.filter = ''; closeConv(true); fetchList().then(() => { if (S.skip) { const x = S.rows.find(r => r.conv === S.skip.conv) || S.skip; S.skip = null; open(x); } }); }
   markNav(); document.title = title() + ' · Mailroom';
 }
 addEventListener('hashchange', route);
 
 // ---- keyboard ----
-export const KEYS = [['c', 'Compose'], ['/', 'Search'], ['j or ↓', 'Next conversation'], ['k or ↑', 'Previous conversation'], ['Enter or o', 'Open'], ['u or Esc', 'Back to list'], ['r', 'Reply'], ['a', 'Reply all'], ['f', 'Forward'], ['e', 'Archive'], ['b', 'Snooze'], ['# or Delete', 'Delete'], ['!', 'Report spam'], ['s', 'Star'], ['x', 'Select'], ['Shift+U', 'Mark as unread'], ['Shift+I', 'Mark as read'], ['v', 'Move to folder'], ['l', 'Label'], ['z', 'Undo'], ['g then i, s, d, t, a', 'Inbox, starred, drafts, sent, all mail'], ['Ctrl+Enter', 'Send'], ['?', 'Show shortcuts']];
+export const KEYS = [['c', 'Compose'], ['/', 'Search'], ['j or ↓', 'Next conversation'], ['k or ↑', 'Previous conversation'], ['Enter or o', 'Open'], ['u or Esc', 'Back to list'], ['r', 'Reply'], ['a', 'Reply all'], ['f', 'Forward'], ['e', 'Archive'], ['b', 'Snooze'], ['# or Delete', 'Delete'], ['!', 'Report spam'], ['s', 'Star'], ['x', 'Select'], ['Shift+U', 'Mark as unread'], ['Shift+I', 'Mark as read'], ['v', 'Move to folder'], ['l', 'Label'], ['z', 'Undo'], ['g then i, s, d, t, a', 'Inbox, starred, drafts, sent, all mail'], ['g then c, k', 'Calendar, tasks'], ['m, w, d, a, t, n', 'In the calendar: month, week, day, agenda, today, new event'], ['Ctrl+Enter', 'Send'], ['?', 'Show shortcuts']];
 let g = 0;
 export function key(e) {
   if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
   const t = e.target; if (t?.closest?.('input,textarea,select,[contenteditable=true]') && t.type !== 'checkbox') return;
+  if (planning() && Date.now() - g > 900 && plannerKey(e.key)) { e.preventDefault(); return; }
   const r = S.rows[S.focus], ids = S.sel.size ? [...S.sel] : r ? [r.id] : [], at = S.open ? $('.rbar') || el.bar : el.bar;
   const k = e.key;
-  if (Date.now() - g < 900) { g = 0; const to = { i: 'f/1', s: 'starred', d: 'f/2', t: 'f/3', a: 'all' }[k]; if (to) { location.hash = '#/' + to; e.preventDefault(); } return; }
+  if (Date.now() - g < 900) { g = 0; const to = { i: 'f/1', s: 'starred', d: 'f/2', t: 'f/3', a: 'all', c: 'calendar', k: 'tasks' }[k]; if (to) { location.hash = '#/' + to; e.preventDefault(); } return; }
   const run = { c: () => compose(), '/': () => { el.q.focus(); el.q.select(); }, j: () => step(1), k: () => step(-1), ArrowDown: () => step(1), ArrowUp: () => step(-1), Enter: () => r && open(r), o: () => r && open(r), u: () => closeConv(), Escape: () => S.sel.size ? (S.sel.clear(), drawBar(), paint(true)) : closeConv(),
     e: () => act('move', '5', ids), '#': () => ids.length && del(ids), Delete: () => ids.length && del(ids), '!': () => act('move', '6', ids), s: () => r && act('star', r.starred ? '0' : '1', [r.id]), x: () => r && pick(r, false, !S.sel.has(r.id)), U: () => act('unread', '', ids), I: () => act('read', '', ids),
     b: () => ids.length && r && CANSNOOZE(r) && snoozeMenu(at, ids, r), v: () => ids.length && pickFolder(at, f => act('move', f, ids)), l: () => ids.length && pickLabel(at, r?.labels || [], (n, on) => act(on ? 'label' : 'unlabel', n, ids)), z: undo, g: () => { g = Date.now(); }, '?': () => openSettings('keys'),
@@ -552,6 +567,7 @@ function live() {
     const { kind, data } = JSON.parse(m.data);
     if (kind === 'mail') { mailChanged(); if (data?.new) toast(data.new === 1 ? 'New message.' : num(data.new) + ' new messages.'); }
     else if (kind === 'folders' || kind === 'accounts') counts();
+    else if (kind === 'calendar') { plannerChanged(); counts(); }
     else if (kind === 'note') showNote(data);
     else if (kind === 'filetext') { S.boot.filesLeft = data; filesChanged(); }
     else if (kind === 'backup') { S.boot.backup = data; backupChanged(); drawNav(); }

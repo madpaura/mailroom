@@ -40,7 +40,7 @@ func makePST(t *testing.T, name string, items ...item) string {
 
 func runImport(t *testing.T, a *App, path string, dedupe bool) Job {
 	t.Helper()
-	if err := a.Import(path, true, dedupe, false); err != nil {
+	if err := a.Import(path, true, dedupe, false, false); err != nil {
 		t.Fatal(err)
 	}
 	n := len(a.Jobs())

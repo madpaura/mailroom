@@ -48,6 +48,8 @@ type Message struct {
 	Categories []string
 	Contact    []Address // e-mail addresses, for contact items
 	Attach     []*Attachment
+	Event      *Event // set for appointments
+	Task       *Task  // set for tasks
 }
 
 type Attachment struct {
@@ -231,6 +233,12 @@ func (p *File) message(n node, depth int) (*Message, error) {
 		}
 	}
 	m.body(ps)
+	switch c := strings.ToUpper(m.Class); {
+	case strings.HasPrefix(c, "IPM.APPOINTMENT"):
+		m.Event = p.event(ps)
+	case strings.HasPrefix(c, "IPM.TASK") && !strings.HasPrefix(c, "IPM.TASKREQUEST"):
+		m.Task = p.task(ps)
+	}
 
 	var atts []node
 	for nid, sn := range ps.h.subs {

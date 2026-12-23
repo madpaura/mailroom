@@ -34,7 +34,7 @@ func TestRuleFromSearchMatchesSearch(t *testing.T) {
 		`"energy trading"`, "body:energy", "from:john@shop.test", "cc:bob", "nothinghere"}
 	if path := os.Getenv("MAILROOM_TEST_PST"); path != "" {
 		go a.importLoop()
-		a.Import(path, true, true, false)
+		a.Import(path, true, true, false, false)
 		wait(t, "import", func() bool { return a.Jobs()[0].State == "done" })
 		queries = append(queries, "energy", "from:susan", `"master agreement"`, "swap OR isda", "subject:fw confirm", "to:sara has:attachment", "enron -energy", "larger:1M", "filename:doc", "legal credit from:bailey")
 	}
