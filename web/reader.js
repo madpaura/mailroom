@@ -1,6 +1,6 @@
 // The reading pane: one conversation, newest message open.
 import { h, icon, btn, $, api, when, whenLong, size, avatar, toast, oops, menu, dialog } from './util.js';
-import { S, act, del, closeConv, step, folder, pickFolder, pickLabel, saveSettings, key } from './app.js';
+import { S, pane, act, del, closeConv, step, folder, pickFolder, pickLabel, saveSettings, key } from './app.js';
 import { composeFrom, resume } from './composer.js';
 import { openSettings } from './settings.js';
 
@@ -50,7 +50,7 @@ export async function showConv(el, row, view) {
   }
   wrap.append(...cards);
   if (last.folder !== 2) wrap.append(h('div.answer', {}, h('button.btn', { type: 'button', onclick: () => composeFrom('reply', last.id) }, icon('reply', 18), 'Reply'), h('button.btn', { type: 'button', onclick: () => composeFrom('all', last.id) }, icon('replyall', 18), 'Reply all'), h('button.btn', { type: 'button', onclick: () => composeFrom('forward', last.id) }, icon('forward', 18), 'Forward')));
-  const sc = h('div.rscroll', {}, wrap);
+  const sc = pane(h('div.rscroll', {}, wrap));
   el.replaceChildren(bar, sc);
   const open = cards.filter(c => c.classList?.contains('openm'));
   if (list.length > 1 && open.length) requestAnimationFrame(() => { sc.scrollTop = Math.max(0, open[0].offsetTop - 60); });

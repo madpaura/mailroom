@@ -136,6 +136,17 @@ func Open(dir string) (*Store, error) {
 	return &Store{Dir: dir, w: w, r: r, enc: enc, dec: dec}, nil
 }
 
+// Warm reads the message list and its indexes once, so they are in memory
+// before anyone opens a folder. Without this the first visit to each folder,
+// and the first search for each word, waits for dozens of scattered disk reads.
+func (s *Store) Warm() {
+	for _, q := range []string{`SELECT count(*) FROM messages INDEXED BY m_folder WHERE folder>0`, `SELECT count(*) FROM messages INDEXED BY m_conv WHERE conv>0`,
+		`SELECT count(*) FROM message_labels`, `SELECT total(length(snippet)) FROM messages`} {
+		var n float64
+		s.r.QueryRow(q).Scan(&n)
+	}
+}
+
 func (s *Store) Close() {
 	s.r.Close()
 	s.w.Exec("PRAGMA optimize")

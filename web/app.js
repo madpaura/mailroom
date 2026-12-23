@@ -35,12 +35,55 @@ export function look() {
   st.setProperty('--font', S.set.font === 'system' ? 'system-ui' : `"${S.set.font}"`);
   document.documentElement.classList.toggle('glass', !!pic);
   // The thinner the panels, the more the picture is toned down, so text stays readable on anything.
-  const solid = 1 - S.set.glass / 100; st.setProperty('--veil', Math.max(0, ((dark ? .785 : .75) - solid) / (1 - solid || 1)).toFixed(3));
-  st.setProperty('--pa', 100 - S.set.glass + '%'); st.setProperty('--soften', S.set.soften + 'px');
-  let bg = $('#bg'); if (!bg) { bg = h('div', { 'aria-hidden': 'true' }, h('i')); bg.id = 'bg'; document.body.prepend(bg); }
-  if (bg.firstChild.dataset.v !== pic) { bg.firstChild.dataset.v = pic; bg.firstChild.style.backgroundImage = pic; }
+  
+  let bg = $('#bg'); if (!bg) { bg = h('div', { 'aria-hidden': 'true' }); bg.id = 'bg'; document.body.prepend(bg); }
+  bake(bg, pic, dark);
   document.body.classList.toggle('split', split());
 }
+// bake draws the backdrop once, at window size, with its blur and toning, and once more as seen through
+// the panels. The panels then show their part of that second picture and are really opaque, so scrolling
+// and typing cost the browser the same as without a background.
+let baked = '', baking = 0, bakedURLs = [];
+async function bake(el, pic, dark) {
+  const solid = 1 - S.set.glass / 100, veil = Math.max(0, ((dark ? .785 : .75) - solid) / (1 - solid || 1));
+  const w = innerWidth, hh = innerHeight, k = Math.min(devicePixelRatio || 1, 2560 / Math.max(w, hh), 2), soft = S.set.soften;
+  const want = [pic, veil.toFixed(3), soft, dark, w, hh, k].join('|');
+  if (!pic || want === baked) return;
+  baked = want; const id = ++baking, tone = dark ? '#14171c' : '#f3f6fb';
+  el.style.backgroundColor = tone;
+  const c = h('canvas', { width: Math.round(w * k), height: Math.round(hh * k) }), g = c.getContext('2d', { alpha: false });
+  const src = pic.match(/^url\("(.+)"\)$/)?.[1];
+  if (src) {
+    const img = new Image(); img.src = src;
+    try { await img.decode(); } catch { baked = ''; return; }
+    if (id !== baking) return;
+    const m = soft * 2 * k, s = Math.max((c.width + 2 * m) / img.width, (c.height + 2 * m) / img.height);
+    if (soft) g.filter = `blur(${soft * k}px)`;
+    g.drawImage(img, (c.width - img.width * s) / 2, (c.height - img.height * s) / 2, img.width * s, img.height * s);
+    g.filter = 'none';
+  } else {
+    const p = [...pic.matchAll(/(#[0-9a-f]{6})(?: (\d+)%)?/gi)], r = (c.width + c.height) / 4;
+    const f = g.createLinearGradient(c.width / 2 - r, c.height / 2 - r, c.width / 2 + r, c.height / 2 + r);
+    p.forEach((x, i) => f.addColorStop(x[2] ? x[2] / 100 : i / (p.length - 1), x[1]));
+    g.fillStyle = f; g.fillRect(0, 0, c.width, c.height);
+  }
+  const urls = [];
+  for (const [alpha, colour] of [[veil, tone], [solid, dark ? '#1c2026' : '#ffffff']]) {
+    g.globalAlpha = alpha; g.fillStyle = colour; g.fillRect(0, 0, c.width, c.height);
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', .92));
+    if (!blob) return;
+    const url = URL.createObjectURL(blob), next = new Image(); next.src = url; urls.push(url); await next.decode().catch(() => { });
+  }
+  if (id !== baking) return urls.forEach(u => URL.revokeObjectURL(u));
+  const st = document.documentElement.style;
+  st.setProperty('--behind', `url("${urls[0]}")`); st.setProperty('--through', `url("${urls[1]}")`); st.setProperty('--vw', w + 'px'); st.setProperty('--vh', hh + 'px');
+  bakedURLs.forEach(u => URL.revokeObjectURL(u)); bakedURLs = urls;
+}
+// Each panel shows the part of the picture that is behind it.
+const panes = new Set(), align = () => panes.forEach(p => { const r = p.getBoundingClientRect(); p.style.setProperty('--x', -r.left - p.clientLeft + 'px'); p.style.setProperty('--y', -r.top - p.clientTop + 'px'); });
+const watch = new ResizeObserver(align);
+export const pane = e => { panes.forEach(p => { if (!p.isConnected && p !== e) { panes.delete(p); watch.unobserve(p); } }); e.classList.add('pane'); panes.add(e); watch.observe(e); return e; };
+addEventListener('resize', debounce(look, 200));
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', look);
 wide.addEventListener('change', () => { look(); measure(); });
 export async function saveSettings(p) {
@@ -77,6 +120,7 @@ function shell() {
   });
   el.scroll.addEventListener('scroll', paint, { passive: true });
   new ResizeObserver(measure).observe(el.scroll);
+  [$('.top'), el.nav, $('main'), el.scroll].forEach(pane);
   searchBox();
 }
 
@@ -152,7 +196,9 @@ export function pickLabel(at, has, run) {
 
 // ---- message list ----
 let rowH = 40, req = 0, busy = false;
-const pool = new Map();
+const pool = new Map(), tail = h('div.more', { hidden: true }, 'Loading more…');
+// Later pages are big and asked for long before the end, so fast scrolling does not run into it.
+const AHEAD = 120;
 const query = c => S.q ? `search?q=${encodeURIComponent(S.q)}&cursor=${c}` : `list?view=${S.view}&filter=${S.filter}&cursor=${c}`;
 async function fetchList(keep) {
   const id = ++req;
@@ -172,13 +218,15 @@ async function fetchList(keep) {
   drawBar(); paint(true);
 }
 async function more() {
-  if (busy || !S.next) return;
-  busy = true; const id = req;
+  if (busy || !S.next || el.list.classList.contains('wait')) return;
+  busy = true; const id = req; let failed = false;
   try {
     const r = await api(query(S.next));
-    if (id === req) { const seen = new Set(S.rows.map(x => S.set.group ? x.conv : x.id)); S.rows.push(...r.rows.filter(x => !seen.has(S.set.group ? x.conv : x.id))); S.next = r.next; paint(); drawBar(); }
-  } catch (e) { oops(e); } finally { busy = false; }
-  if (id === req && S.next && el.space.offsetHeight < el.scroll.clientHeight) more();
+    if (id === req) { const seen = new Set(S.rows.map(x => S.set.group ? x.conv : x.id)); S.rows.push(...r.rows.filter(x => !seen.has(S.set.group ? x.conv : x.id))); S.next = r.next; drawBar(); }
+  } catch (e) { oops(e); failed = true; }
+  busy = false;
+  // Painting asks for the next page if this one did not reach far enough, or if the list changed meanwhile.
+  if (failed) setTimeout(paint, 5000); else paint();
 }
 function measure() {
   const three = el.scroll.clientWidth < 720;
@@ -206,7 +254,8 @@ function paint(fresh) {
     e.style.transform = `translateY(${i * rowH}px)`;
     e.classList.toggle('sel', S.sel.has(r.id)); e.classList.toggle('open', r.conv === S.open); e.classList.toggle('foc', i === S.focus);
   }
-  if (S.next && z > n - 25) more();
+  tail.style.transform = `translateY(${n * rowH}px)`; tail.hidden = !S.next || !n; if (tail.parentNode !== el.space) el.space.append(tail);
+  if (S.next && z > n - AHEAD) more();
 }
 function nothing() {
   const total = S.boot.folders.reduce((a, f) => a + f.total, 0);

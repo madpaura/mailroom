@@ -353,10 +353,18 @@ func (s *Server) grouped() bool {
 	return !strings.Contains(s.S.Setting("ui"), `"group":false`)
 }
 
+// The first page is small so it shows at once; the ones after it are loaded ahead of scrolling.
+func pageSize(cursor int64) int {
+	if cursor > 0 {
+		return 200
+	}
+	return 60
+}
+
 func (s *Server) list(w http.ResponseWriter, r *http.Request) (any, error) {
 	q := r.URL.Query()
 	cur, _ := strconv.ParseInt(q.Get("cursor"), 10, 64)
-	rows, next, err := s.S.List(q.Get("view"), q.Get("filter"), cur, 60, s.grouped())
+	rows, next, err := s.S.List(q.Get("view"), q.Get("filter"), cur, pageSize(cur), s.grouped())
 	if err != nil {
 		return nil, err
 	}
@@ -367,7 +375,7 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) (any, error) {
 	t := time.Now()
 	v := r.URL.Query()
 	cur, _ := strconv.ParseInt(v.Get("cursor"), 10, 64)
-	limit := 60
+	limit := pageSize(cur)
 	if v.Get("quick") != "" {
 		limit = 8
 	}
@@ -376,9 +384,16 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	for i := range rows {
-		s.S.MatchSnippet(&rows[i], q.Terms)
+	// Each may have to fetch a message body from disk, so do several at a time.
+	var wg sync.WaitGroup
+	for k := range 6 {
+		wg.Go(func() {
+			for i := k; i < len(rows); i += 6 {
+				s.S.MatchSnippet(&rows[i], q.Terms)
+			}
+		})
 	}
+	wg.Wait()
 	return map[string]any{"rows": rows, "next": next, "terms": q.Terms, "ms": float64(time.Since(t).Microseconds()) / 1000}, nil
 }
 

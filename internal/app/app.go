@@ -81,6 +81,7 @@ func (a *App) Start() {
 	go a.syncLoop()
 	go a.sendLoop()
 	go a.importLoop()
+	go a.S.Warm()
 	go func() {
 		for {
 			time.Sleep(6 * time.Hour)
