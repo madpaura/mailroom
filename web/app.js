@@ -2,7 +2,7 @@
 import { h, icon, btn, $, api, when, num, avatar, toast, oops, menu, closeMenu, dialog, ask, sure, debounce, mark, fill } from './util.js';
 import { showConv, clearReader, forget, prefetch, readerKey, refreshConv } from './reader.js';
 import { compose, composeFrom } from './composer.js';
-import { openSettings, jobsChanged } from './settings.js';
+import { openSettings, jobsChanged, backupChanged } from './settings.js';
 
 export const S = { boot: null, view: '1', filter: '', q: '', rows: [], next: 0, terms: [], sel: new Set(), all: false, cur: 0, open: 0, focus: -1, set: {} };
 const DEF = { group: true, pane: 'right', density: 'cozy', theme: 'auto', images: 'ask', undo: 10, trusted: [], closed: [], font: 'Plus Jakarta Sans', bg: '', glass: 25, soften: 0 };
@@ -158,6 +158,7 @@ export function drawNav() {
   markNav();
   const job = b.jobs.find(j => j.state === 'running');
   if (job) el.nav.append(h('button.job', { type: 'button', onclick: () => openSettings('import') }, h('span', {}, 'Importing ' + job.name), h('progress', { max: job.total || 1, value: job.done }), h('small', {}, `${num(job.done)} of ${num(job.total)}`)));
+  if (b.backup.on && b.backup.error) el.nav.append(h('button.job.bad', { type: 'button', onclick: () => openSettings('backup') }, h('span', {}, 'Backup failed'), h('small', {}, b.backup.error)));
   const syncing = b.accounts.some(a => a.syncing), bad = b.accounts.find(a => a.lastError);
   el.sync.classList.toggle('spin', syncing); el.sync.classList.toggle('bad', !!bad);
   el.sync.title = bad ? bad.email + ': ' + bad.lastError : syncing ? 'Checking for new mail' : 'Check for new mail';
@@ -509,6 +510,7 @@ function live() {
     const { kind, data } = JSON.parse(m.data);
     if (kind === 'mail') { mailChanged(); if (data?.new) toast(data.new === 1 ? 'New message.' : num(data.new) + ' new messages.'); }
     else if (kind === 'folders' || kind === 'accounts') counts();
+    else if (kind === 'backup') { S.boot.backup = data; backupChanged(); drawNav(); }
     else if (kind === 'export') {
       const was = S.boot.exports?.job?.state, now = data.job?.state; S.boot.exports = data; jobsChanged();
       if (was === 'running' && now === 'done') toast('Your Outlook export is ready.', 'Show', () => openSettings('import'), 15000);

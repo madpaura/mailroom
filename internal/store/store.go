@@ -100,6 +100,8 @@ type Store struct {
 	enc *zstd.Encoder
 	dec *zstd.Decoder
 	mu  sync.Mutex // serialises write transactions
+
+	Sweep sync.Mutex // held while unused files may not be deleted
 }
 
 func Open(dir string) (*Store, error) {
@@ -527,6 +529,8 @@ func (s *Store) FilePath(sha string) string {
 // SweepFiles deletes attachment files nothing refers to any more. Files newer
 // than a day are kept because a draft or running import may be about to use them.
 func (s *Store) SweepFiles() (n int, err error) {
+	s.Sweep.Lock()
+	defer s.Sweep.Unlock()
 	root := filepath.Join(s.Dir, "files")
 	return n, filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {

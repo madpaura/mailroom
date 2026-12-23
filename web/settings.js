@@ -1,8 +1,8 @@
 // Settings: look and feel, accounts, rules, Outlook import, labels.
-import { h, icon, btn, $, api, num, size, toast, oops, dialog, sure, ask, fill, add as put } from './util.js';
+import { h, icon, btn, $, api, num, size, whenLong, toast, oops, dialog, sure, ask, fill, add as put } from './util.js';
 import { S, saveSettings, refresh, measure, folderPath, folder, KEYS, look, backdrop, exportMail, PICTURES, BLENDS } from './app.js';
 
-const TABS = [['general', 'General', 'gear'], ['looks', 'Appearance', 'image'], ['accounts', 'Accounts', 'user'], ['rules', 'Rules', 'rule'], ['import', 'Import and export', 'upload'], ['labels', 'Labels', 'label'], ['keys', 'Shortcuts', 'key']];
+const TABS = [['general', 'General', 'gear'], ['looks', 'Appearance', 'image'], ['accounts', 'Accounts', 'user'], ['rules', 'Rules', 'rule'], ['import', 'Import and export', 'upload'], ['backup', 'Backups', 'archive'], ['labels', 'Labels', 'label'], ['keys', 'Shortcuts', 'key']];
 let box, tab;
 export function openSettings(which = 'general', arg) {
   if (box?.open) { tab(which, arg); return; }
@@ -15,7 +15,7 @@ const again = () => tab(box.querySelector('.sbody').dataset.tab);
 const opt = (label, hint, ctl) => h('div.opt', {}, h('div.grow', {}, h('b', {}, label), hint && h('p', {}, hint)), ctl);
 const pick = (v, items, on) => h('select', { onchange: e => on(e.target.value) }, items.map(([k, t]) => h('option', { value: k, selected: String(v) === String(k) }, t)));
 const tick = (v, on) => h('label.sw', {}, h('input', { type: 'checkbox', checked: v, onchange: e => on(e.target.checked) }), h('span'));
-const VIEW = { general, looks, accounts, rules, import: importer, labels, keys };
+const VIEW = { general, looks, accounts, rules, import: importer, backup, labels, keys };
 
 function general(el) {
   const s = S.set, set = async (p, reload) => { await saveSettings(p); look(); measure(); if (reload) refresh(true); };
@@ -137,6 +137,29 @@ function ruleForm(el, r, from) {
     h('div.fld', {}, h('span', {}, 'When'), sel({ 0: 'all of these are true', 1: 'any of these is true' }, r.any ? '1' : '0', v => { r.any = v === '1'; })), cs, h('div.fld', {}, h('span', {}, 'Then')), as,
     where.options.length > 1 && h('div.fld', {}, h('span', {}, 'Existing mail'), h('span.line', {}, where, h('button.btn', { type: 'button', onclick: e => act(e, async () => { const x = await api('rule', { do: 'run', rule: r, folder: +where.value }); toast(x.count === 1 ? '1 message changed.' : num(x.count) + ' messages changed.'); refresh(true); }) }, 'Apply now')))),
     h('div.row2', {}, h('button.btn.primary', { type: 'button', onclick: e => act(e, async () => { await api('rule', { do: 'save', rule: r }); await refresh(); tab('rules'); }) }, 'Save rule'), h('button.btn', { type: 'button', onclick: () => tab('rules') }, 'Cancel'), h('span.grow'), r.id > 0 && h('button.btn.danger', { type: 'button', onclick: e => act(e, async () => { await api('rule', { do: 'delete', rule: r }); await refresh(); tab('rules'); }) }, 'Delete')));
+}
+
+// ---- backups ----
+let bakEl;
+export function backupChanged() { if (bakEl?.isConnected) drawBackup(); }
+function backup(el) {
+  const b = S.boot.backup, f = { on: b.on, dir: b.dir, at: b.at, keep: b.keep };
+  const save = async () => { try { S.boot.backup = await api('backup', { do: 'save', ...f }); drawBackup(); return true; } catch (e) { oops(e); return false; } };
+  const on = tick(b.on, async v => { f.on = v; if (!await save()) { f.on = !v; on.firstChild.checked = !v; } });
+  bakEl = h('div');
+  put(el, h('h3', {}, 'Backups'), h('p.lead', {}, 'Every night Mailroom copies all mail, attachments and settings to a folder of your choice. Only new attachments are copied each time.'),
+    opt('Back up every night', 'If the computer was off, the backup runs when it is back on.', on),
+    opt('Folder on the Mailroom computer', b.dir === '/backup' ? 'This is the folder set with MAILROOM_BACKUP in your .env file.' : 'Best on another disk, so a broken disk does not take the backup with it.', h('input', { value: f.dir, 'aria-label': 'Backup folder', placeholder: '/mnt/backup/mailroom', spellcheck: 'false', onchange: e => { f.dir = e.target.value; save(); } })),
+    opt('Time', '', h('input', { type: 'time', value: f.at, 'aria-label': 'Time', onchange: e => { f.at = e.target.value; save(); } })),
+    opt('Keep', 'Older nights are removed. Each night takes as much space as the database; attachments are stored once.', pick(f.keep, [[1, 'the last night'], [3, '3 nights'], [7, '7 nights'], [14, '14 nights'], [30, '30 nights']], v => { f.keep = +v; save(); })), bakEl);
+  drawBackup();
+}
+function drawBackup() {
+  const b = S.boot.backup, go = o => api('backup', { do: o }).then(x => { S.boot.backup = x; drawBackup(); }).catch(oops);
+  fill(bakEl, h('div.item.col', {}, h('div.row2', {}, h('b.grow', {}, b.running ? (b.step || 'Starting') + '…' : b.done ? 'Last backup ' + whenLong(b.done) : 'No backup yet'), h('button.btn' + (b.done || b.running ? '' : '.primary'), { type: 'button', disabled: !b.dir, onclick: () => go(b.running ? 'cancel' : 'run') }, b.running ? 'Cancel' : 'Back up now')),
+    b.running && h('progress', b.percent ? { max: 100, value: b.percent } : {}), !b.running && b.size > 0 && h('p', {}, 'The backup folder holds ' + size(b.size) + '.'), !b.running && b.error && h('p.bad', {}, b.error)),
+    b.sameDisk && h('p.note', {}, 'This folder is on the same disk as your mail. It protects against mistakes, but not against a broken disk.'),
+    h('p.note', {}, 'The README explains how to bring a backup back. The folder contains your mail unencrypted, so keep it somewhere safe.'));
 }
 
 // ---- labels ----

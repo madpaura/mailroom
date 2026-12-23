@@ -15,6 +15,7 @@ services:
     volumes:
       - ${MAILROOM_DATA:-./data}:/data
       - ${MAILROOM_PST:-./pst}:/pst:ro
+      - ${MAILROOM_BACKUP:-./backup}:/backup
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     stop_grace_period: 30s

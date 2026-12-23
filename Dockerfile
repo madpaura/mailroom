@@ -13,4 +13,4 @@ COPY --from=build /etc/mime.types /etc/mime.types
 # The file picker opens at the home folder, so point it at the mounted PST files.
 ENV HOME=/pst
 EXPOSE 8420
-ENTRYPOINT ["mailroom", "-data", "/data", "-listen", "0.0.0.0:8420", "-tls"]
+ENTRYPOINT ["mailroom", "-data", "/data", "-listen", "0.0.0.0:8420", "-tls", "-backup", "/backup"]

@@ -8,7 +8,7 @@ You need git and Docker with the compose plugin ([how to install Docker](https:/
 
     git clone https://github.com/madpaura/mailroom.git
     cd mailroom
-    mkdir -p data pst
+    mkdir -p data pst backup
     cp .env.example .env
     docker compose build
     docker compose run --rm mailroom passwd
@@ -106,9 +106,28 @@ Settings, Appearance has the font, theme and background: a colour, one of the pi
 
 The fonts are under the SIL Open Font License, see [THIRD-PARTY.md](THIRD-PARTY.md).
 
+## Backups
+
+Every night Mailroom can copy all mail, attachments and settings to another folder. It is off until you turn it on:
+
+1. In `.env`, set `MAILROOM_BACKUP` to a folder on another disk, for example `/mnt/usb/mailroom`. Create it yourself with `mkdir -p`, so that it belongs to you and not to root. Then run `docker compose up -d`.
+2. In Settings, Backups, turn it on and press "Back up now" for the first copy.
+
+Mailroom keeps the last 3 nights unless you choose otherwise. Each night takes as much space as the database file `mail.db`; attachments are stored once and only new ones are copied. If a backup fails, for example because the disk is unplugged, Mailroom shows it above the folder list, sends an alert and tries again every hour.
+
+To bring back the newest backup, or the one of a certain day:
+
+    docker compose down
+    docker compose run --rm mailroom restore               # or: restore 2026-12-23
+    docker compose up -d
+
+This also works on a new computer, with an empty `data` folder. The mail that was there before is renamed to `mail.db.before-restore-...` and not deleted. Anything that came in after the backup is fetched again if your provider still has it.
+
+Without Docker, choose the folder in Settings and restore with `mailroom -backup /mnt/usb/mailroom restore`, after stopping Mailroom.
+
 ## Good to know
 
-- All mail and settings are in the `data` folder. To back up, run `docker compose down`, copy the whole folder, then `docker compose up -d`.
+- All mail and settings are in the `data` folder.
 - Saved mail passwords are encrypted with `secret.key` in the same folder, so anyone who can copy the folder can read them. Use disk encryption if that matters.
 - By default mail also stays on your provider's server.
 

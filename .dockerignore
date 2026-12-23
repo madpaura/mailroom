@@ -2,6 +2,7 @@
 .env
 data
 pst
+backup
 mailroom
 Dockerfile
 compose.yaml

@@ -52,9 +52,12 @@ type App struct {
 	status  map[int64]*Account // LastSync, LastError, Syncing only
 	jobs    []*Job
 	export  *Export
+	bak     backupRun
 	kickOut chan struct{}
 	kickImp chan struct{}
 	Now     func() time.Time
+
+	BackupDir string // offered as the backup folder until the user picks one
 }
 
 func New(s *store.Store) (*App, error) {
@@ -84,6 +87,7 @@ func (a *App) Start() {
 	go a.sendLoop()
 	go a.importLoop()
 	go a.S.Warm()
+	go a.backupLoop()
 	go func() {
 		for {
 			time.Sleep(6 * time.Hour)

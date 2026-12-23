@@ -45,8 +45,9 @@ func main() {
 	listen := flag.String("listen", "127.0.0.1:8420", "address to listen on; use 0.0.0.0:8420 to allow other computers")
 	useTLS := flag.Bool("tls", false, "serve https with a self-signed certificate")
 	basePath := flag.String("base", "", "sub-path when served through a reverse proxy, for example /mail")
+	backup := flag.String("backup", "", "folder to offer for backups")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: mailroom [flags]            start\n       mailroom [flags] passwd     set the sign-in password")
+		fmt.Fprintln(os.Stderr, "usage: mailroom [flags]                  start\n       mailroom [flags] passwd           set the sign-in password\n       mailroom [flags] restore [day]    bring back a backup from the -backup folder; the newest, or a day such as 2026-12-23")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -56,6 +57,21 @@ func main() {
 	}
 
 	store.PlainText = mimex.Text
+	if flag.Arg(0) == "restore" {
+		if *backup == "" {
+			log.Fatal("Say where the backup is: mailroom -backup /folder restore")
+		}
+		if err := os.MkdirAll(*data, 0o700); err != nil {
+			log.Fatal(err)
+		}
+		if _, err := lockData(*data); err != nil {
+			log.Fatal(err)
+		}
+		if err := app.Restore(*backup, *data, flag.Arg(1), log.Printf); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	s, err := store.Open(*data)
 	if err != nil {
 		log.Fatalf("cannot open %s: %v", *data, err)
@@ -68,13 +84,11 @@ func main() {
 		}
 		return
 	}
-	lock, err := os.OpenFile(filepath.Join(*data, "lock"), os.O_CREATE|os.O_RDWR, 0o600)
-	if err == nil {
-		err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-	}
+	lock, err := lockData(*data)
 	if err != nil {
-		log.Fatal("Mailroom is already running with this data folder.")
+		log.Fatal(err)
 	}
+	defer lock.Close()
 	host, _, _ := net.SplitHostPort(*listen)
 	if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) && s.Setting("password") == "" {
 		log.Fatal("Other computers can only connect once a password is set. Run: mailroom passwd")
@@ -86,6 +100,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	a.BackupDir = *backup
 	h := &server.Server{A: a, S: s, Web: web, Version: version(), Secure: *useTLS, Base: base}
 	srv := &http.Server{Addr: *listen, Handler: h.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	ln, err := net.Listen("tcp", *listen)
@@ -116,6 +131,18 @@ func main() {
 	if !errors.Is(err, http.ErrServerClosed) {
 		log.Print(err)
 	}
+}
+
+// lockData keeps two copies of the program from using one data folder.
+func lockData(data string) (*os.File, error) {
+	f, err := os.OpenFile(filepath.Join(data, "lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err == nil {
+		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	}
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		err = errors.New("Mailroom is already running with this data folder. Stop it first.")
+	}
+	return f, err
 }
 
 func version() string {

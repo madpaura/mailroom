@@ -118,6 +118,7 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/duplicates", s.duplicates)
 	h("POST /api/export", s.export)
 	h("GET /api/export/file", s.exported)
+	h("POST /api/backup", s.backup)
 	h("GET /api/upload", s.uploadState)
 	h("PUT /api/upload", s.upload)
 	h("POST /api/logout", s.logout)
@@ -348,7 +349,7 @@ func (s *Server) boot(w http.ResponseWriter, r *http.Request) (any, error) {
 	if set == "" {
 		set = "{}"
 	}
-	return map[string]any{"folders": fs, "labels": labels, "accounts": acc, "rules": s.A.Rules(), "jobs": s.A.Jobs(), "exports": s.A.Exports(),
+	return map[string]any{"folders": fs, "labels": labels, "accounts": acc, "rules": s.A.Rules(), "jobs": s.A.Jobs(), "exports": s.A.Exports(), "backup": s.A.Backup(),
 		"settings": json.RawMessage(set), "version": s.Version, "password": s.S.Setting("password") != ""}, nil
 }
 
@@ -786,6 +787,35 @@ func (s *Server) browse(w http.ResponseWriter, r *http.Request) (any, error) {
 		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
 	})
 	return map[string]any{"dir": dir, "parent": filepath.Dir(dir), "entries": out}, nil
+}
+
+func (s *Server) backup(w http.ResponseWriter, r *http.Request) (any, error) {
+	var in struct {
+		Do   string `json:"do"` // save, run, cancel
+		On   bool   `json:"on"`
+		Dir  string `json:"dir"`
+		At   string `json:"at"`
+		Keep int    `json:"keep"`
+	}
+	if err := decode(r, &in); err != nil {
+		return nil, err
+	}
+	switch in.Do {
+	case "run":
+		if b := s.A.Backup(); b.Done == 0 { // checks and marks the folder
+			if err := s.A.SetBackup(b.On, b.Dir, b.At, b.Keep); err != nil {
+				return nil, bad("%v", err)
+			}
+		}
+		go s.A.RunBackup()
+	case "cancel":
+		s.A.CancelBackup()
+	default:
+		if err := s.A.SetBackup(in.On, in.Dir, in.At, in.Keep); err != nil {
+			return nil, bad("%v", err)
+		}
+	}
+	return s.A.Backup(), nil
 }
 
 func (s *Server) duplicates(w http.ResponseWriter, r *http.Request) (any, error) {

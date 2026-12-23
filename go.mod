@@ -8,6 +8,7 @@ require (
 	github.com/mattn/go-sqlite3 v1.14.55
 	golang.org/x/crypto v0.61.0
 	golang.org/x/net v0.65.0
+	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.49.0
 	golang.org/x/text v0.45.0
 )
@@ -30,5 +31,4 @@ require (
 	github.com/olekukonko/tablewriter v1.1.4 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/ssor/bom v0.0.0-20170718123548-6386211fdfcf // indirect
-	golang.org/x/sys v0.51.0 // indirect
 )
