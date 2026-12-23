@@ -1,0 +1,23 @@
+{
+  "name": "Mailroom",
+  "short_name": "Mailroom",
+  "description": "Your mail",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f6f8fc",
+  "theme_color": "#0b57d0",
+  "categories": ["productivity"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Compose", "url": "./?compose=1", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Unread", "url": "./#/unread", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+  ],
+  "protocol_handlers": [{ "protocol": "mailto", "url": "./?mailto=%s" }],
+  "share_target": { "action": "./", "method": "GET", "params": { "title": "title", "text": "text", "url": "link" } }
+}

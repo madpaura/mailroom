@@ -53,6 +53,7 @@ type App struct {
 	jobs    []*Job
 	export  *Export
 	bak     backupRun
+	pushMu  sync.Mutex
 	unread  int // messages whose attachments still have to be read
 	kickOut chan struct{}
 	kickImp chan struct{}

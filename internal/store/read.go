@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"encoding/json"
 )
 
@@ -53,6 +54,25 @@ func (s *Store) Files(id int64) ([]File, error) {
 		out = append(out, f)
 	}
 	return out, rs.Err()
+}
+
+// Row is the list entry of one message.
+func (s *Store) Row(id int64) (Row, error) {
+	rs, err := s.r.Query(`SELECT `+cols+` FROM messages m WHERE m.id=?`, id)
+	if err != nil {
+		return Row{}, err
+	}
+	defer rs.Close()
+	if !rs.Next() {
+		return Row{}, sql.ErrNoRows
+	}
+	r, err := scanRow(rs)
+	rs.Close()
+	one := []Row{r}
+	if err == nil {
+		err = s.decorate(one, false)
+	}
+	return one[0], err
 }
 
 func (s *Store) File(id int64) (f File, err error) {

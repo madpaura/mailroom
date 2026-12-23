@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS filetext(sha TEXT PRIMARY KEY, text BLOB, error TEXT 
 CREATE TABLE IF NOT EXISTS filequeue(msg INTEGER PRIMARY KEY);
 CREATE TRIGGER IF NOT EXISTS a_queue AFTER INSERT ON attachments WHEN new.inline=0 BEGIN
   INSERT OR IGNORE INTO filequeue VALUES(new.msg); END;
+CREATE TABLE IF NOT EXISTS devices(id INTEGER PRIMARY KEY, endpoint TEXT NOT NULL UNIQUE, name TEXT NOT NULL, config TEXT NOT NULL, added INTEGER NOT NULL, error TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, expires INTEGER NOT NULL) WITHOUT ROWID;
 CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(subject, sender, people, body, files,
   content='', contentless_delete=1, tokenize="unicode61 remove_diacritics 2", prefix='2 3 4');

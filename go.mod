@@ -3,6 +3,7 @@ module mailroom
 go 1.27.5
 
 require (
+	github.com/SherClockHolmes/webpush-go v1.4.0
 	github.com/jhillyerd/enmime/v2 v2.5.0
 	github.com/klauspost/compress v1.21.0
 	github.com/klippa-app/go-pdfium v1.22.0
@@ -24,6 +25,7 @@ require (
 	github.com/fatih/color v1.19.0 // indirect
 	github.com/goccy/go-json v0.10.6 // indirect
 	github.com/gogs/chardet v0.0.0-20211120154057-b7413eaefb8f // indirect
+	github.com/golang-jwt/jwt/v5 v5.4.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/inbucket/html2text v1.0.0 // indirect
 	github.com/jolestar/go-commons-pool/v2 v2.1.2 // indirect

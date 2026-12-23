@@ -1,7 +1,8 @@
 // The shell: navigation, message list, search, shortcuts and live updates.
 import { h, icon, btn, $, api, when, num, avatar, toast, oops, menu, closeMenu, dialog, ask, sure, debounce, mark, fill } from './util.js';
 import { showConv, clearReader, forget, prefetch, readerKey, refreshConv } from './reader.js';
-import { compose, composeFrom } from './composer.js';
+import { compose, composeFrom, composeWith } from './composer.js';
+import { start as startAlerts, showNote, badge } from './alerts.js';
 import { openSettings, jobsChanged, backupChanged, filesChanged } from './settings.js';
 
 export const S = { boot: null, view: '1', filter: '', q: '', rows: [], next: 0, terms: [], sel: new Set(), all: false, cur: 0, open: 0, focus: -1, set: {} };
@@ -386,8 +387,8 @@ export async function del(ids) {
   }
   act('move', '7', ids);
 }
-const counts = debounce(async () => { try { await load(); drawNav(); drawBar(); } catch { } }, 150);
-export async function refresh(list) { await load(); drawNav(); if (list) { forget(); await fetchList(true); } }
+const counts = debounce(async () => { try { await load(); badge(); drawNav(); drawBar(); } catch { } }, 150);
+export async function refresh(list) { await load(); badge(); drawNav(); if (list) { forget(); await fetchList(true); } }
 const mailChanged = debounce(() => { forget(); refresh(true).then(() => refreshConv(el.reader, S.view)).catch(() => { }); }, 250);
 
 // ---- opening ----
@@ -473,9 +474,31 @@ function advanced() {
 }
 
 // ---- routes ----
+function goTo(hash) { if (location.hash === hash) route(); else location.hash = hash; }
+export { goTo };
+// arrive handles what brought the user here from outside: a mailto link, something shared, the app's shortcuts.
+function arrive() {
+  const p = new URLSearchParams(location.search);
+  if (![...p].length) return;
+  history.replaceState(null, '', location.pathname + location.hash);
+  const text = t => t.split(/\r?\n/).map(l => `<div>${l.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]) || '<br>'}</div>`).join('');
+  const people = v => (v || '').split(/[,;]/).map(x => ({ name: '', email: x.trim() })).filter(x => x.email);
+  if (p.get('mailto')) {
+    const [, to, q] = p.get('mailto').match(/^mailto:([^?]*)\??(.*)$/i) || [], a = new URLSearchParams((q || '').replace(/\+/g, '%2B')), get = k => [...a].find(([n]) => n.toLowerCase() === k)?.[1] || '';
+    let who = to || ''; try { who = decodeURIComponent(who); } catch { }
+    composeWith({ to: [...people(who), ...people(get('to')), ...people(get('cc')).map(x => ({ ...x, type: 'cc' })), ...people(get('bcc')).map(x => ({ ...x, type: 'bcc' }))].map(x => ({ type: 'to', ...x })), subject: get('subject') }, text(get('body')));
+  } else if (p.get('text') || p.get('link') || p.get('title')) composeWith({ subject: p.get('title') || '' }, text([p.get('text'), p.get('link')].filter(Boolean).join('\n')));
+  else if (p.get('compose')) compose();
+}
 function route() {
   const [, a, ...b] = location.hash.split('/'), rest = b.join('/');
   document.body.classList.remove('nav-open'); closeMenu();
+  if (a === 'settings') { history.replaceState(null, '', S.last || '#/f/1'); if (!S.rows.length) route(); openSettings(b[0] || 'general'); return; }
+  if (a === 'm') { // one message, from an alert
+    history.replaceState(null, '', S.last || '#/f/1');
+    api('row/' + b[0]).then(r => { S.skip = r; const to = '#/f/' + r.folder; if (S.view === String(r.folder) && !S.q && S.rows.length) { S.skip = null; open(S.rows.find(x => x.conv === r.conv) || r); } else goTo(to); }).catch(() => { toast('This message is no longer here.'); route(); });
+    return;
+  }
   const old = S.view + '\n' + S.q;
   if (a === 'search' && rest) { S.q = decodeURIComponent(rest); el.q.value = S.q; el.q.form.classList.add('has'); S.view = 'all'; }
   else { S.q = ''; el.q.value = ''; el.q.form.classList.remove('has'); S.view = a === 'f' && folder(b[0]) ? b[0] : a === 'label' ? 'label:' + b[0] : VIRTUAL[a] ? a : '1'; S.last = location.hash; }
@@ -511,6 +534,7 @@ function live() {
     const { kind, data } = JSON.parse(m.data);
     if (kind === 'mail') { mailChanged(); if (data?.new) toast(data.new === 1 ? 'New message.' : num(data.new) + ' new messages.'); }
     else if (kind === 'folders' || kind === 'accounts') counts();
+    else if (kind === 'note') showNote(data);
     else if (kind === 'filetext') { S.boot.filesLeft = data; filesChanged(); }
     else if (kind === 'backup') { S.boot.backup = data; backupChanged(); drawNav(); }
     else if (kind === 'export') {
@@ -527,4 +551,4 @@ function live() {
 
 // Start with the look of the last visit, so nothing changes under the eyes while mail loads.
 try { S.set = { ...DEF, ...JSON.parse(localStorage.getItem('look')) }; look(); } catch { }
-load().then(() => { shell(); look(); drawNav(); measure(); route(); live(); }).catch(e => { if (e.message !== 'signed out') $('#app').replaceChildren(h('div.boot', {}, 'Mailroom could not start: ' + e.message)); });
+load().then(() => { shell(); look(); drawNav(); measure(); route(); live(); arrive(); startAlerts(); }).catch(e => { if (e.message !== 'signed out') $('#app').replaceChildren(h('div.boot', {}, 'Mailroom could not start: ' + e.message)); });

@@ -108,6 +108,18 @@ Settings, Appearance has the font, theme and background: a colour, one of the pi
 
 The fonts are under the SIL Open Font License, see [THIRD-PARTY.md](THIRD-PARTY.md).
 
+## Alerts and the app
+
+Settings, Alerts and app turns on notifications for the device you are using, on a PC or a phone. They arrive also when Mailroom is closed, and on a phone or in Chrome and Edge you can archive a message or mark it as read right from the notification. You choose between all mail in the Inbox and only people you have written to before. The same page installs Mailroom as an app with its own icon and can make it open the e-mail links on web pages.
+
+Browsers only allow this on an https address with a certificate they trust. Mailroom's own certificate is not enough, even after you accept the warning. Put Mailroom behind nginx (see above) with a certificate from Let's Encrypt or another known issuer. The name has to be yours, but the server does not have to be reachable from the internet if you prove the name through DNS:
+
+    sudo certbot certonly --manual --preferred-challenges dns -d mail.example.com
+
+(`--manual` has to be repeated every 90 days; certbot has plugins for many DNS providers that do it for you.) On iPhone and iPad, add Mailroom to the home screen first and turn alerts on from there.
+
+Alerts travel encrypted through the push service of the browser maker (Google, Mozilla, Apple or Microsoft), which cannot read them. The Mailroom computer needs to reach the internet for that, but nothing needs to reach it. "Sign out everywhere" also stops alerts on all devices.
+
 ## Backups
 
 Every night Mailroom can copy all mail, attachments and settings to another folder. It is off until you turn it on:

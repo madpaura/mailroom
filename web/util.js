@@ -2,6 +2,7 @@
 // The folder this page is served from: / or a sub-path such as /mail/.
 export const BASE = new URL('.', location.href).pathname;
 const P = {
+  bell: 'M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4', clock: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4.500l3 2', calendar: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4', phone: 'M7 3h10v18H7zM11 18h2',
   menu: 'M4 6h16M4 12h16M4 18h16', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4', tune: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4',
   pen: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4', inbox: 'M4 13l3-8h10l3 8v6H4zM4 13h5a3 3 0 0 0 6 0h5', star: 'M12 4l2.5 5.2 5.5.8-4 4 1 5.8-5-2.8-5 2.8 1-5.8-4-4 5.5-.8z',
   send: 'M4 12L20 4l-5 16-4-7zM11 13l9-9', drafts: 'M6 3h8l4 4v14H6zM14 3v4h4M9 13h6M9 17h4', outbox: 'M4 13v6h16v-6M12 15V4M8 8l4-4 4 4', archive: 'M4 5h16v4H4zM6 9v10h12V9M10 13h4',

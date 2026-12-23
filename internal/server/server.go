@@ -119,6 +119,9 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/export", s.export)
 	h("GET /api/export/file", s.exported)
 	h("POST /api/backup", s.backup)
+	h("GET /api/row/{id}", s.row)
+	h("GET /api/alerts", s.alerts)
+	h("POST /api/alerts", s.setAlerts)
 	h("GET /api/upload", s.uploadState)
 	h("PUT /api/upload", s.upload)
 	h("POST /api/logout", s.logout)
@@ -134,6 +137,9 @@ func (s *Server) Handler() http.Handler {
 		w.Header().Set("Cache-Control", "no-cache")
 		if isFont(r.URL.Path) || strings.HasPrefix(r.URL.Path, "/bg/") {
 			w.Header().Set("Cache-Control", "private, max-age=604800")
+		}
+		if r.URL.Path == "/app.webmanifest" {
+			w.Header().Set("Content-Type", "application/manifest+json")
 		}
 		files.ServeHTTP(w, r)
 	})
@@ -232,7 +238,7 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		switch p := r.URL.Path; {
 		case p == "/" || p == "/index.html":
 			http.Redirect(w, r, s.Base+"/login.html", http.StatusSeeOther)
-		case p == "/login.html" || p == "/login.js" || p == "/app.css" || p == "/fonts.css" || p == "/icon.svg" || isFont(p):
+		case p == "/login.html" || p == "/login.js" || p == "/app.css" || p == "/fonts.css" || p == "/icon.svg" || p == "/sw.js" || p == "/app.webmanifest" || strings.HasPrefix(p, "/icons/") || isFont(p):
 			next.ServeHTTP(w, r)
 		default:
 			http.Error(w, `{"error":"signed out"}`, 401)
@@ -282,6 +288,9 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request, hash string) {
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) (any, error) {
+	if err := s.S.Exec(`DELETE FROM devices`); err != nil { // a lost phone must not keep getting mail
+		return nil, err
+	}
 	return map[string]any{}, s.S.Exec(`DELETE FROM sessions`)
 }
 
@@ -816,6 +825,49 @@ func (s *Server) backup(w http.ResponseWriter, r *http.Request) (any, error) {
 		}
 	}
 	return s.A.Backup(), nil
+}
+
+// row is the list entry of one message, for links that lead to it.
+func (s *Server) row(w http.ResponseWriter, r *http.Request) (any, error) { return s.S.Row(pathID(r)) }
+
+func (s *Server) alerts(w http.ResponseWriter, r *http.Request) (any, error) {
+	k, err := s.A.PushKey()
+	return map[string]any{"set": s.A.Alerts(), "devices": s.A.Devices(), "key": k, "me": s.A.DeviceOf(r.URL.Query().Get("endpoint"))}, err
+}
+
+func (s *Server) setAlerts(w http.ResponseWriter, r *http.Request) (any, error) {
+	var in struct {
+		app.Alerts
+		Do   string          `json:"do"`
+		ID   int64           `json:"id"`
+		Name string          `json:"name"`
+		Sub  json.RawMessage `json:"sub"`
+	}
+	if err := decode(r, &in); err != nil {
+		return nil, err
+	}
+	var err error
+	switch in.Do {
+	case "save":
+		err = s.A.SetAlerts(in.Alerts)
+	case "add":
+		in.ID, err = s.A.AddDevice(clipText(in.Name, 80), in.Sub)
+	case "remove":
+		err = s.A.RemoveDevice(in.ID)
+	case "test":
+		err = s.A.TestDevice(in.ID)
+	}
+	if err != nil {
+		return nil, bad("%v", err)
+	}
+	return map[string]any{"id": in.ID}, nil
+}
+
+func clipText(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n])
+	}
+	return s
 }
 
 func (s *Server) duplicates(w http.ResponseWriter, r *http.Request) (any, error) {

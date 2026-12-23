@@ -244,18 +244,23 @@ func (a *App) fetch(id int64) (int, error) {
 	sort.Slice(todo, func(i, j int) bool { return uids[todo[i]] < uids[todo[j]] })
 	rules := a.Rules()
 	got := 0
+	var fresh []*store.Incoming
+	if !first {
+		defer func() { a.tellNew(fresh) }()
+	}
 	lastEvent := time.Now()
 	for i, u := range todo {
 		raw, err := p.retr(uids[u])
 		if err != nil {
 			return got, fmt.Errorf("stopped after %d of %d new messages: %w", i, len(todo), err)
 		}
-		ok, err := a.receive(ac, u, raw, rules, first)
+		in, err := a.receive(ac, u, raw, rules, first)
 		if err != nil {
 			return got, err
 		}
-		if ok {
+		if in != nil {
 			got++
+			fresh = append(fresh, &store.Incoming{ID: in.ID, Folder: in.Folder, Unread: in.Unread, From: in.From, Subject: in.Subject, Plain: store.Snippet(in.Plain, 200)})
 		}
 		seen[u] = time.Now().Unix()
 		if time.Since(lastEvent) > 2*time.Second {
@@ -288,19 +293,20 @@ func (a *App) fetch(id int64) (int, error) {
 	return got, err
 }
 
-// receive stores one downloaded message and applies the rules to it.
-func (a *App) receive(ac *Account, uid string, raw []byte, rules []*Rule, first bool) (bool, error) {
+// receive stores one downloaded message and applies the rules to it. The
+// result is nil when the message was here already.
+func (a *App) receive(ac *Account, uid string, raw []byte, rules []*Rule, first bool) (*store.Incoming, error) {
 	m, err := mimex.Parse(raw)
 	if err != nil { // keep unreadable mail as plain source rather than lose it
 		m = &mimex.Mail{Subject: "(message could not be decoded)", Text: string(raw), Date: time.Now(), Importance: 1}
 	}
 	sha, _, err := a.S.SaveFile(bytes.NewReader(raw))
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	in, err := a.incoming(m)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	in.Folder, in.Account, in.Unread, in.Raw = store.Inbox, ac.ID, true, sha
 	if spam := strings.ToLower(m.Get("X-Spam-Flag")); spam == "yes" {
@@ -329,7 +335,10 @@ func (a *App) receive(ac *Account, uid string, raw []byte, rules []*Rule, first 
 			a.autoForward(ac, f, in, m)
 		}
 	}
-	return stored, err
+	if err != nil || !stored {
+		return nil, err
+	}
+	return in, nil
 }
 
 // incoming converts parsed mail, saving its attachments to disk.

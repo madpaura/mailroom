@@ -25,6 +25,8 @@ export function compose(c = {}) {
   const a = S.boot.accounts[0];
   window_({ account: a.id, to: [], subject: '', html: '<div><br></div>' + signature(a), files: [], ...c }, 'to');
 }
+// composeWith starts a message with a text above the signature.
+export function composeWith(c, html) { compose({ ...c, ...(html && S.boot.accounts.length ? { html: html + '<div><br></div>' + signature(S.boot.accounts[0]) } : {}) }); }
 export const resume = c => window_(c, 'body');
 function needAccount() { toast('Add an e-mail account first, so Mailroom knows how to send.', 'Add account', () => openSettings('accounts'), 9000); }
 
