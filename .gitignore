@@ -1,2 +1,4 @@
 /mailroom
-!cmd/
+/data/
+/pst/
+/.env

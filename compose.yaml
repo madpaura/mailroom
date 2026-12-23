@@ -1,0 +1,21 @@
+services:
+  mailroom:
+    build: .
+    image: mailroom
+    container_name: mailroom
+    hostname: mailroom
+    restart: unless-stopped
+    # Runs as you, not root, so the files in ./data stay yours.
+    user: "${MAILROOM_UID:-1000}:${MAILROOM_GID:-1000}"
+    ports:
+      - "${MAILROOM_PORT:-8420}:8420"
+    environment:
+      TZ: ${TZ:-Asia/Kolkata}
+    volumes:
+      - ${MAILROOM_DATA:-./data}:/data
+      - ${MAILROOM_PST:-./pst}:/pst:ro
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 30s
+    logging:
+      options: {max-size: 10m, max-file: "3"}
