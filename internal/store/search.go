@@ -1,0 +1,453 @@
+package store
+
+import (
+	"database/sql"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+)
+
+// Row is one line in a message list. With conversations on, it stands for the
+// newest message and Count says how many messages the conversation has.
+type Row struct {
+	ID         int64   `json:"id"`
+	Folder     int64   `json:"folder"`
+	Conv       int64   `json:"conv"`
+	Date       int64   `json:"date"`
+	Unread     bool    `json:"unread"`
+	Starred    bool    `json:"starred"`
+	Replied    bool    `json:"replied,omitempty"`
+	Forwarded  bool    `json:"forwarded,omitempty"`
+	Importance int     `json:"importance"`
+	Size       int64   `json:"size"`
+	Files      int     `json:"files"`
+	Account    int64   `json:"account"`
+	Subject    string  `json:"subject"`
+	FromName   string  `json:"fromName"`
+	FromEmail  string  `json:"fromEmail"`
+	To         string  `json:"to"`
+	Snippet    string  `json:"snippet"`
+	Count      int     `json:"count"`
+	Labels     []int64 `json:"labels,omitempty"`
+	Error      string  `json:"error,omitempty"`
+}
+
+const cols = `m.id,m.folder,m.conv,m.unread,m.starred,m.replied,m.forwarded,m.importance,m.size,m.files,m.account,m.subject,m.from_name,m.from_email,m.to_line,m.snippet`
+
+func scanRow(rs *sql.Rows) (r Row, err error) {
+	err = rs.Scan(&r.ID, &r.Folder, &r.Conv, &r.Unread, &r.Starred, &r.Replied, &r.Forwarded, &r.Importance, &r.Size, &r.Files, &r.Account,
+		&r.Subject, &r.FromName, &r.FromEmail, &r.To, &r.Snippet)
+	r.Date = r.ID >> 20
+	r.Count = 1
+	return
+}
+
+// Query is a parsed search.
+type Query struct {
+	Match  string   // FTS5 expression, may be empty
+	Terms  []string // lower-case words, for highlighting
+	where  []string
+	args   []any
+	inAny  bool
+	from   int64 // id bounds
+	before int64
+	index  string
+}
+
+func (q *Query) cond(c string, args ...any) {
+	q.where = append(q.where, c)
+	q.args = append(q.args, args...)
+}
+
+func quote(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
+
+func hasToken(s string) bool {
+	return strings.IndexFunc(s, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) >= 0
+}
+
+// split breaks a search into words, keeping quoted phrases (and key:"a b") whole.
+func split(s string) []string {
+	var out []string
+	var b strings.Builder
+	in := false
+	for _, r := range s {
+		if r == '"' {
+			in = !in
+		}
+		if !in && (unicode.IsSpace(r) || r == '(' || r == ')') {
+			if b.Len() > 0 {
+				out = append(out, b.String())
+				b.Reset()
+			}
+			continue
+		}
+		b.WriteRune(r)
+	}
+	if b.Len() > 0 {
+		out = append(out, b.String())
+	}
+	return out
+}
+
+func parseDay(v string) (time.Time, bool) {
+	for _, l := range []string{"2006-1-2", "2006/1/2", "2006-1", "2006/1", "2006"} {
+		if t, err := time.ParseInLocation(l, v, time.Local); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
+}
+
+func parseAge(v string) (time.Time, bool) {
+	if len(v) < 2 {
+		return time.Time{}, false
+	}
+	n, err := strconv.Atoi(v[:len(v)-1])
+	if err != nil {
+		return time.Time{}, false
+	}
+	now := time.Now()
+	switch v[len(v)-1] {
+	case 'd':
+		return now.AddDate(0, 0, -n), true
+	case 'w':
+		return now.AddDate(0, 0, -7*n), true
+	case 'm':
+		return now.AddDate(0, -n, 0), true
+	case 'y':
+		return now.AddDate(-n, 0, 0), true
+	}
+	return time.Time{}, false
+}
+
+func parseSize(v string) int64 {
+	v = strings.TrimSuffix(strings.ToLower(v), "b")
+	mul := int64(1)
+	switch {
+	case strings.HasSuffix(v, "k"):
+		mul, v = 1<<10, v[:len(v)-1]
+	case strings.HasSuffix(v, "m"):
+		mul, v = 1<<20, v[:len(v)-1]
+	case strings.HasSuffix(v, "g"):
+		mul, v = 1<<30, v[:len(v)-1]
+	}
+	f, _ := strconv.ParseFloat(v, 64)
+	return int64(f * float64(mul))
+}
+
+// Parse understands Gmail-style operators: from: to: subject: filename: in:
+// label: has:attachment is:unread is:starred before: after: older_than:
+// newer_than: larger: smaller: "exact phrase" -exclude and OR. The last bare
+// word also matches as a prefix, so results appear while typing.
+func (s *Store) Parse(text string) *Query {
+	q := &Query{before: 1 << 62}
+	colsFor := map[string]string{"from": "sender", "to": "people", "cc": "people", "subject": "subject", "filename": "files", "body": "body"}
+	var pos, neg []string
+	or := false
+	words := split(text)
+	typing := !strings.HasSuffix(text, " ")
+	for i, w := range words {
+		if w == "OR" && len(pos) > 0 {
+			or = true
+			continue
+		}
+		if w == "AND" {
+			continue
+		}
+		not := len(w) > 1 && w[0] == '-'
+		if not {
+			w = w[1:]
+		}
+		key, val := "", w
+		if k := strings.IndexByte(w, ':'); k > 0 && !strings.HasPrefix(w, `"`) {
+			key, val = strings.ToLower(w[:k]), w[k+1:]
+		}
+		phrase := strings.Contains(val, `"`)
+		val = strings.ReplaceAll(val, `"`, "")
+		sign := func(c string) string {
+			if not {
+				return "NOT (" + c + ")"
+			}
+			return c
+		}
+		handled := true
+		if val == "" && key != "" { // still typing the value
+			continue
+		}
+		switch key {
+		case "is":
+			switch strings.ToLower(val) {
+			case "unread":
+				q.cond(sign("m.unread=1"))
+			case "read":
+				q.cond(sign("m.unread=0"))
+			case "starred", "flagged":
+				q.cond(sign("m.starred=1"))
+			case "important":
+				q.cond(sign("m.importance=2"))
+			case "replied":
+				q.cond(sign("m.replied=1"))
+			}
+		case "has":
+			if strings.HasPrefix(strings.ToLower(val), "att") || val == "file" {
+				q.cond(sign("m.files>0"))
+			} else if strings.HasPrefix(val, "label") {
+				q.cond(sign("m.id IN (SELECT msg FROM message_labels)"))
+			}
+		case "in", "folder":
+			if v := strings.ToLower(val); v == "anywhere" || v == "all" {
+				q.inAny = true
+				break
+			}
+			var ids []string
+			if rs, err := s.r.Query(`WITH RECURSIVE t(id) AS (SELECT id FROM folders WHERE name=?1 COLLATE NOCASE OR kind=lower(?1) UNION SELECT f.id FROM folders f JOIN t ON f.parent=t.id) SELECT id FROM t`, val); err == nil {
+				for rs.Next() {
+					var id int64
+					rs.Scan(&id)
+					ids = append(ids, strconv.FormatInt(id, 10))
+				}
+				rs.Close()
+			}
+			if !not {
+				q.inAny = true
+			}
+			q.cond(sign("m.folder IN (" + strings.Join(ids, ",") + ")"))
+		case "label":
+			q.cond(sign("m.id IN (SELECT msg FROM message_labels WHERE label=(SELECT id FROM labels WHERE name=?))"), val)
+		case "after", "since", "newer":
+			if t, ok := parseDay(val); ok {
+				q.from = max(q.from, t.Unix()<<20)
+			}
+		case "before", "older":
+			if t, ok := parseDay(val); ok {
+				q.before = min(q.before, t.Unix()<<20)
+			}
+		case "newer_than":
+			if t, ok := parseAge(val); ok {
+				q.from = max(q.from, t.Unix()<<20)
+			}
+		case "older_than":
+			if t, ok := parseAge(val); ok {
+				q.before = min(q.before, t.Unix()<<20)
+			}
+		case "larger":
+			q.cond(sign("m.size>?"), parseSize(val))
+		case "smaller":
+			q.cond(sign("m.size<?"), parseSize(val))
+		default:
+			handled = false
+		}
+		if handled {
+			continue
+		}
+		col := colsFor[key]
+		if col == "" {
+			val = strings.ReplaceAll(w, `"`, "")
+		}
+		if !hasToken(val) {
+			continue
+		}
+		e := quote(val)
+		if i == len(words)-1 && typing && !phrase && len([]rune(val)) >= 2 {
+			e += "*"
+		}
+		if col != "" {
+			e = col + " : " + e
+		}
+		if not {
+			neg = append(neg, e)
+			continue
+		}
+		q.Terms = append(q.Terms, strings.ToLower(val))
+		if or {
+			pos[len(pos)-1] = "(" + pos[len(pos)-1] + " OR " + e + ")"
+			or = false
+		} else {
+			pos = append(pos, e)
+		}
+	}
+	q.Match = strings.Join(pos, " AND ")
+	if len(neg) > 0 {
+		n := "(" + strings.Join(neg, " OR ") + ")"
+		if q.Match != "" {
+			q.Match = "(" + q.Match + ") NOT " + n
+		} else {
+			q.cond("m.id NOT IN (SELECT rowid FROM fts WHERE fts MATCH ?)", n)
+		}
+	}
+	if !q.inAny {
+		q.cond(fmt.Sprintf("m.folder NOT IN (%d,%d)", Trash, Spam))
+	}
+	return q
+}
+
+// Search returns up to limit results older than the cursor id.
+func (s *Store) Search(q *Query, cursor int64, limit int, group bool) ([]Row, int64, error) {
+	if cursor <= 0 || cursor > q.before {
+		cursor = q.before
+	}
+	var sqlText string
+	var args []any
+	if q.Match != "" {
+		sqlText = `SELECT ` + cols + ` FROM fts CROSS JOIN messages m ON m.id=fts.rowid WHERE fts MATCH ? AND fts.rowid<? AND fts.rowid>=?`
+		args = []any{q.Match, cursor, q.from}
+	} else {
+		sqlText = `SELECT ` + cols + ` FROM messages m WHERE m.id<? AND m.id>=?`
+		args = []any{cursor, q.from}
+	}
+	for _, w := range q.where {
+		sqlText += " AND " + w
+	}
+	args = append(args, q.args...)
+	if q.Match != "" {
+		sqlText += " ORDER BY fts.rowid DESC"
+	} else {
+		sqlText += " ORDER BY m.id DESC"
+	}
+	return s.collect(sqlText, args, limit, group)
+}
+
+// collect streams rows, folding conversations, and stops as soon as it has enough.
+func (s *Store) collect(q string, args []any, limit int, group bool) ([]Row, int64, error) {
+	rs, err := s.r.Query(q, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rs.Close()
+	out := []Row{}
+	seen := map[int64]bool{}
+	var next int64
+	for rs.Next() {
+		r, err := scanRow(rs)
+		if err != nil {
+			return nil, 0, err
+		}
+		if group && seen[r.Conv] {
+			continue
+		}
+		if len(out) == limit {
+			next = out[len(out)-1].ID
+			break
+		}
+		seen[r.Conv] = true
+		out = append(out, r)
+	}
+	if err := rs.Err(); err != nil {
+		return nil, 0, err
+	}
+	rs.Close()
+	return out, next, s.decorate(out, group)
+}
+
+func (s *Store) decorate(rows []Row, group bool) error {
+	for i := range rows {
+		r := &rows[i]
+		scope, arg := "msg=?", r.ID
+		if group {
+			var n, un, st, files int
+			err := s.r.QueryRow(`SELECT count(*),max(unread),max(starred),max(files) FROM messages WHERE conv=? AND (folder=? OR folder NOT IN (5+1,7,2,4))`, r.Conv, r.Folder).Scan(&n, &un, &st, &files)
+			if err == nil && n > 1 {
+				r.Count, r.Unread, r.Starred, r.Files = n, un == 1, st == 1, files
+			}
+			if r.Count > 1 {
+				scope, arg = "msg IN (SELECT id FROM messages WHERE conv=?)", r.Conv
+			}
+		}
+		rs, err := s.r.Query(`SELECT DISTINCT label FROM message_labels WHERE `+scope, arg)
+		if err != nil {
+			return err
+		}
+		for rs.Next() {
+			var l int64
+			rs.Scan(&l)
+			r.Labels = append(r.Labels, l)
+		}
+		rs.Close()
+		if r.Folder == Outbox {
+			s.r.QueryRow(`SELECT error FROM outbox WHERE msg=?`, r.ID).Scan(&r.Error)
+		}
+	}
+	return nil
+}
+
+// List returns a folder, or a virtual view ("starred", "unread", "all", "label:ID"), newest first.
+func (s *Store) List(view, filter string, cursor int64, limit int, group bool) ([]Row, int64, error) {
+	if cursor <= 0 {
+		cursor = 1 << 62
+	}
+	where, args := "", []any{cursor}
+	inFolder := false
+	switch {
+	case view == "starred":
+		where = " AND m.starred=1 AND m.folder<>7"
+	case view == "all":
+		where = " AND m.folder NOT IN (6,7)"
+	case view == "unread":
+		where = " AND m.unread=1 AND m.folder NOT IN (6,7)"
+	case strings.HasPrefix(view, "label:"):
+		id, _ := strconv.ParseInt(view[6:], 10, 64)
+		where = " AND m.id IN (SELECT msg FROM message_labels WHERE label=?) AND m.folder<>7"
+		args = append(args, id)
+	default:
+		id, err := strconv.ParseInt(view, 10, 64)
+		if err != nil {
+			return nil, 0, err
+		}
+		inFolder = true
+		where = " AND m.folder=?"
+		args = append(args, id)
+	}
+	switch filter {
+	case "unread":
+		where += " AND m.unread=1"
+	case "starred":
+		where += " AND m.starred=1"
+	case "files":
+		where += " AND m.files>0"
+	}
+	if group && inFolder && filter == "" {
+		// Skip messages whose conversation already appeared on an earlier page.
+		where += " AND NOT EXISTS (SELECT 1 FROM messages n WHERE n.conv=m.conv AND n.folder=m.folder AND n.id>m.id)"
+	}
+	return s.collect(`SELECT `+cols+` FROM messages m WHERE m.id<?`+where+` ORDER BY m.id DESC`, args, limit, group)
+}
+
+// MatchSnippet picks the part of a message around the first search hit.
+func (s *Store) MatchSnippet(r *Row, terms []string) {
+	if len(terms) == 0 {
+		return
+	}
+	head := strings.ToLower(r.Subject + " " + r.FromName + " " + r.FromEmail + " " + r.Snippet)
+	for _, t := range terms {
+		if strings.Contains(head, t) {
+			return
+		}
+	}
+	var h, tx []byte
+	if s.r.QueryRow(`SELECT html,text FROM bodies WHERE id=?`, r.ID).Scan(&h, &tx) != nil {
+		return
+	}
+	text := s.unpack(tx)
+	if text == "" && PlainText != nil {
+		text = PlainText(s.unpack(h))
+	}
+	low := strings.ToLower(text)
+	if len(low) != len(text) {
+		text = low
+	}
+	for _, t := range terms {
+		if i := strings.Index(low, t); i >= 0 {
+			from := max(0, i-60)
+			for from > 0 && text[from]&0xC0 == 0x80 {
+				from--
+			}
+			r.Snippet = "…" + Snippet(text[from:], 180)
+			return
+		}
+	}
+}
+
+// PlainText converts HTML to text; set by the program to avoid an import cycle.
+var PlainText func(string) string

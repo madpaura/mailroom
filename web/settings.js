@@ -1,0 +1,183 @@
+// Settings: look and feel, accounts, rules, Outlook import, labels.
+import { h, icon, btn, $, api, num, size, toast, oops, dialog, sure, ask, fill, add as put } from './util.js';
+import { S, saveSettings, refresh, measure, folderPath, folder, KEYS, look } from './app.js';
+
+const TABS = [['general', 'General', 'gear'], ['accounts', 'Accounts', 'user'], ['rules', 'Rules', 'rule'], ['import', 'Import Outlook files', 'upload'], ['labels', 'Labels', 'label'], ['keys', 'Shortcuts', 'key']];
+let box, tab;
+export function openSettings(which = 'general', arg) {
+  if (box?.open) { tab(which, arg); return; }
+  const side = h('div.stabs', { role: 'tablist' }), body = h('div.sbody');
+  tab = (t, a) => { fill(side, ...TABS.map(([k, n, i]) => h('button' + (k === t ? '.on' : ''), { type: 'button', role: 'tab', 'aria-selected': String(k === t), onclick: () => tab(k) }, icon(i), n))); body.scrollTop = 0; body.dataset.tab = t; body.replaceChildren(); VIEW[t](body, a); };
+  box = dialog('Settings', h('div.settings', {}, side, body), [], 'big');
+  tab(which, arg);
+}
+const again = () => tab(box.querySelector('.sbody').dataset.tab);
+const opt = (label, hint, ctl) => h('div.opt', {}, h('div.grow', {}, h('b', {}, label), hint && h('p', {}, hint)), ctl);
+const pick = (v, items, on) => h('select', { onchange: e => on(e.target.value) }, items.map(([k, t]) => h('option', { value: k, selected: String(v) === String(k) }, t)));
+const tick = (v, on) => h('label.sw', {}, h('input', { type: 'checkbox', checked: v, onchange: e => on(e.target.checked) }), h('span'));
+const VIEW = { general, accounts, rules, import: importer, labels, keys };
+
+function general(el) {
+  const s = S.set, set = async (p, reload) => { await saveSettings(p); look(); measure(); if (reload) refresh(true); };
+  put(el, h('h3', {}, 'General'),
+    opt('Theme', '', pick(s.theme, [['auto', 'Match my system'], ['light', 'Light'], ['dark', 'Dark']], v => set({ theme: v }))),
+    opt('Reading pane', 'On narrow windows a message always opens over the list.', pick(s.pane, [['right', 'Beside the list'], ['off', 'Open over the list']], v => set({ pane: v }))),
+    opt('List spacing', '', pick(s.density, [['compact', 'Compact'], ['cozy', 'Normal'], ['roomy', 'Roomy']], v => set({ density: v }))),
+    opt('Group mail into conversations', '', tick(s.group, v => set({ group: v }, true))),
+    opt('Pictures from the internet', 'Loading them tells the sender when and where you opened the message.', pick(s.images, [['ask', 'Ask before loading'], ['always', 'Always load']], v => set({ images: v }))),
+    opt('Undo send', 'How long a message waits before it really leaves.', pick(s.undo, [[0, 'Off'], [5, '5 seconds'], [10, '10 seconds'], [20, '20 seconds'], [30, '30 seconds']], v => set({ undo: +v }))),
+    s.trusted.length && opt('Senders whose pictures always load', s.trusted.join(', '), h('button.btn', { type: 'button', onclick: () => { set({ trusted: [] }); again(); } }, 'Forget all')),
+    S.boot.password && opt('Sign out everywhere', '', h('button.btn', { type: 'button', onclick: () => api('logout', {}).then(() => location.replace('/login.html')).catch(oops) }, 'Sign out')));
+}
+function keys(el) { put(el, h('h3', {}, 'Keyboard shortcuts'), h('div.keys', {}, KEYS.map(([k, t]) => h('div', {}, h('kbd', {}, k), t)))); }
+
+// ---- accounts ----
+const PRESET = {
+  gmail: { t: 'Gmail', d: ['gmail.com', 'googlemail.com'], pop: 'pop.gmail.com', smtp: 'smtp.gmail.com', note: 'Turn on POP in Gmail settings, and use an app password (Google account, Security, 2-Step Verification, App passwords). Your normal password will not work.' },
+  yahoo: { t: 'Yahoo', d: ['yahoo.com', 'yahoo.co.in', 'ymail.com'], pop: 'pop.mail.yahoo.com', smtp: 'smtp.mail.yahoo.com', note: 'Create an app password under Yahoo account security and use it here.' },
+  zoho: { t: 'Zoho', d: ['zoho.com', 'zohomail.com', 'zoho.in'], pop: 'pop.zoho.com', smtp: 'smtp.zoho.com', note: 'Enable POP access in Zoho Mail settings. Accounts in India use pop.zoho.in and smtp.zoho.in.' },
+  ms: { t: 'Outlook.com or Microsoft 365', d: ['outlook.com', 'hotmail.com', 'live.com'], pop: 'outlook.office365.com', smtp: 'smtp.office365.com', sp: 587, ss: 'starttls', note: 'Microsoft has been switching off password sign-in for mail programs, so this may be refused. Use Test before saving.' },
+  other: { t: 'Other', d: [], pop: '', smtp: '', note: 'Your mail provider or IT team can tell you the server names.' },
+};
+function accounts(el) {
+  put(el, h('h3', {}, 'Accounts'), h('p.lead', {}, 'Mail is received with POP3 and sent with SMTP. Passwords are stored encrypted on the computer running Mailroom.'),
+    ...S.boot.accounts.map(a => h('div.item', {}, h('div.grow', {}, h('b', {}, a.email), h('p' + (a.lastError ? '.bad' : ''), {}, a.lastError || (a.syncing ? 'Checking for mail…' : !a.receive ? 'Sending only' : a.lastSync ? 'Last checked ' + new Date(a.lastSync * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Not checked yet'))), h('button.btn', { type: 'button', onclick: () => accountForm(el, a) }, 'Edit'))),
+    h('button.btn.primary', { type: 'button', onclick: () => accountForm(el) }, 'Add account'));
+}
+function accountForm(el, a) {
+  const nw = !a;
+  a = structuredClone(a || { name: '', email: '', signature: '', receive: true, keep: true, keepDays: 0, every: 5, pop: { host: '', port: 995, security: 'tls', user: '' }, smtp: { host: '', port: 465, security: 'tls', user: '' } });
+  const inp = (o, k, p = {}) => h('input', { value: o[k] ?? '', ...p, oninput: e => { o[k] = p.type === 'number' ? +e.target.value : e.target.value; p.after?.(); } });
+  const f = (label, c) => h('label.fld', {}, h('span', {}, label), c);
+  const note = h('p.note'), out = h('div.tests');
+  const secs = [['tls', 'SSL/TLS'], ['starttls', 'STARTTLS'], ['none', 'None (not encrypted)']];
+  const DP = { pop: { tls: 995, starttls: 110, none: 110 }, smtp: { tls: 465, starttls: 587, none: 25 } };
+  const srv = {}, server = k => {
+    const s = a[k]; const g = srv[k] = { host: inp(s, 'host', { spellcheck: 'false' }), port: inp(s, 'port', { type: 'number', min: '1', max: '65535' }), user: inp(s, 'user', { spellcheck: 'false', autocomplete: 'off' }), pass: inp(s, 'pass', { type: 'password', autocomplete: 'new-password', placeholder: s.hasPass ? 'Saved. Leave empty to keep it.' : '' }) };
+    g.sec = h('select', { onchange: () => { s.security = g.sec.value; s.port = DP[k][s.security]; g.port.value = s.port; } }, secs.map(([v, t]) => h('option', { value: v, selected: s.security === v }, t)));
+    return h('fieldset', {}, h('legend', {}, k === 'pop' ? 'Receiving (POP3)' : 'Sending (SMTP)'), f('Server', g.host), f('Security', g.sec), f('Port', g.port), f('User name', g.user), f('Password', g.pass));
+  };
+  const apply = p => { const x = PRESET[p]; note.textContent = x.note; if (!x.pop) return; Object.assign(a.pop, { host: x.pop, port: 995, security: 'tls' }); Object.assign(a.smtp, { host: x.smtp, port: x.sp || 465, security: x.ss || 'tls' }); for (const k of ['pop', 'smtp']) { srv[k].host.value = a[k].host; srv[k].port.value = a[k].port; srv[k].sec.value = a[k].security; } };
+  const prov = h('select', { onchange: () => apply(prov.value) }, Object.entries(PRESET).map(([k, p]) => h('option', { value: k, selected: k === 'other' }, p.t)));
+  const email = inp(a, 'email', { type: 'email', spellcheck: 'false', after: () => { if (!nw) return; for (const k of ['pop', 'smtp']) { a[k].user = a.email; srv[k].user.value = a.email; } const d = a.email.split('@')[1]?.toLowerCase(), p = Object.keys(PRESET).find(k => PRESET[k].d.includes(d)); if (p && prov.value !== p) { prov.value = p; apply(p); } } });
+  const popBox = server('pop'), smtpBox = server('smtp');
+  srv.pop.pass.addEventListener('input', () => { if (nw && !srv.smtp.pass.dataset.own) { a.smtp.pass = a.pop.pass; srv.smtp.pass.value = a.pop.pass; } }); srv.smtp.pass.addEventListener('input', () => { srv.smtp.pass.dataset.own = 1; });
+  const sig = h('div.sig', { contenteditable: 'true', role: 'textbox', 'aria-label': 'Signature' }); const tpl = new DOMParser().parseFromString(a.signature || '', 'text/html'); tpl.querySelectorAll('script,style,iframe,object,embed,link,meta,base').forEach(x => x.remove()); sig.append(...tpl.body.childNodes);
+  const days = h('select', { onchange: e => { const v = +e.target.value; a.keep = v >= 0; a.keepDays = Math.max(0, v); } }, [[0, 'Keep a copy on the server (safest)'], [14, 'Remove from the server after 14 days'], [90, 'Remove from the server after 90 days'], [-1, 'Remove as soon as it is downloaded']].map(([v, t]) => h('option', { value: String(v), selected: (a.keep ? a.keepDays : -1) === v }, t)));
+  const extra = h('div', {}, popBox, f('Server copies', days), f('Check every', h('select', { onchange: e => { a.every = +e.target.value; } }, [1, 2, 5, 10, 15, 30, 60].map(m => h('option', { value: String(m), selected: a.every === m }, m === 1 ? 'minute' : m + ' minutes')))));
+  extra.hidden = !a.receive;
+  const run = async (b, fn) => { b.disabled = true; try { await fn(); } catch (e) { oops(e); } b.disabled = false; };
+  const body = () => { a.signature = sig.textContent.trim() || sig.querySelector('img') ? sig.innerHTML : ''; const { after, ...x } = a; return x; };
+  fill(el, h('h3', {}, nw ? 'Add account' : 'Edit ' + a.email), h('div.form', {}, f('Your name', inp(a, 'name')), f('E-mail address', email), nw && f('Provider', prov), note, f('Receive mail', tick(a.receive, v => { a.receive = v; extra.hidden = !v; })), extra, smtpBox, h('div.fld', {}, h('span', {}, 'Signature'), sig)), out,
+    h('div.row2', {}, h('button.btn.primary', { type: 'button', onclick: e => run(e.currentTarget, async () => { await api('account', { do: 'save', account: body() }); await refresh(); tab('accounts'); toast('Account saved.'); }) }, 'Save'),
+      h('button.btn', { type: 'button', onclick: e => run(e.currentTarget, async () => { fill(out, h('p', {}, 'Testing…')); const r = await api('account', { do: 'test', account: body() }).catch(x => { fill(out, ); throw x; }); fill(out, ...['pop', 'popError', 'smtp', 'smtpError'].filter(k => r[k]).map(k => h('p' + (k.endsWith('Error') ? '.bad' : '.ok'), {}, icon(k.endsWith('Error') ? 'x' : 'check', 16), r[k]))); }) }, 'Test'),
+      h('button.btn', { type: 'button', onclick: () => tab('accounts') }, 'Cancel'), h('span.grow'),
+      !nw && h('button.btn.danger', { type: 'button', onclick: async () => { if (await sure('Remove ' + a.email + '?', 'Mail already in Mailroom stays. New mail will no longer arrive for this account.', 'Remove account')) { await api('account', { do: 'delete', account: { id: a.id } }).catch(oops); await refresh(); tab('accounts'); } } }, 'Remove')));
+}
+
+// ---- rules ----
+const FIELD = { from: 'Sender', to: 'Recipient', subject: 'Subject', body: 'Message text', any: 'Sender, subject or text', header: 'Mail headers', files: 'Attachments', size: 'Size (MB)', account: 'Received by' };
+const TEXTOP = { contains: 'contains any of', lacks: 'does not contain', is: 'is exactly', starts: 'starts with', ends: 'ends with', regex: 'matches pattern' };
+const DO = { move: 'Move to', label: 'Add label', forward: 'Forward to', read: 'Mark as read', star: 'Star it', important: 'Mark as important', trash: 'Move to Trash', stop: 'Stop checking further rules' };
+const opsFor = f => f === 'files' ? { yes: 'are present', no: 'are absent' } : f === 'size' ? { over: 'is over', under: 'is under' } : f === 'account' ? { is: 'account' } : TEXTOP;
+const say = r => 'If ' + r.conds.map(c => FIELD[c.field].toLowerCase() + ' ' + opsFor(c.field)[c.op] + (c.field === 'files' ? '' : ' "' + (c.field === 'account' ? S.boot.accounts.find(a => a.id == c.value)?.email : c.value) + '"')).join(r.any ? ' or ' : ' and ') + ': ' + r.actions.map(a => DO[a.do].toLowerCase() + (a.do === 'move' ? ' ' + (folder(a.value) ? folderPath(folder(a.value)) : '(deleted folder)') : a.value ? ' ' + a.value : '')).join(', ') + '.';
+function rules(el, from) {
+  if (from) return ruleForm(el, { id: 0, name: 'Mail from ' + (from.name || from.from), enabled: true, any: false, conds: [{ field: 'from', op: 'contains', value: from.from }], actions: [{ do: 'move', value: '' }] });
+  const rs = S.boot.rules, save = r => api('rule', { do: 'save', rule: r }).then(() => refresh()).catch(oops);
+  const shift = async (i, d) => { [rs[i], rs[i + d]] = [rs[i + d], rs[i]]; again(); await api('rule', { do: 'order', order: rs.map(r => r.id) }).catch(oops); };
+  put(el, h('h3', {}, 'Rules'), h('p.lead', {}, 'Rules run from top to bottom on every new message.'),
+    ...rs.map((r, i) => h('div.item', {}, tick(r.enabled, v => { r.enabled = v; save(r); }), h('div.grow', {}, h('b', {}, r.name || 'Unnamed rule'), h('p', {}, say(r))), btn('down', 'Move up', () => shift(i, -1), 'flip' + (i ? '' : ' off')), btn('down', 'Move down', () => shift(i, 1), i < rs.length - 1 ? '' : 'off'), h('button.btn', { type: 'button', onclick: () => ruleForm(el, r) }, 'Edit'))),
+    h('button.btn.primary', { type: 'button', onclick: () => ruleForm(el, { id: 0, name: '', enabled: true, any: false, conds: [{ field: 'from', op: 'contains', value: '' }], actions: [{ do: 'move', value: '' }] }) }, 'New rule'));
+}
+function ruleForm(el, r) {
+  r = structuredClone(r);
+  const cs = h('div.lines'), as = h('div.lines');
+  const sel = (o, v, on) => h('select', { onchange: e => on(e.target.value) }, Object.entries(o).map(([k, t]) => h('option', { value: k, selected: k === v }, t)));
+  const draw = () => {
+    fill(cs, ...r.conds.map((c, i) => h('div.line', {}, sel(FIELD, c.field, v => { c.field = v; c.op = Object.keys(opsFor(v))[0]; c.value = v === 'account' ? String(S.boot.accounts[0]?.id || '') : ''; draw(); }), sel(opsFor(c.field), c.op, v => { c.op = v; }),
+      c.field === 'account' ? sel(Object.fromEntries(S.boot.accounts.map(a => [a.id, a.email])), c.value, v => { c.value = v; }) : c.field !== 'files' && h('input', { value: c.value, type: c.field === 'size' ? 'number' : 'text', placeholder: c.field === 'size' ? '10' : 'Separate alternatives with commas', 'aria-label': 'Value', oninput: e => { c.value = e.target.value; } }),
+      r.conds.length > 1 && btn('x', 'Remove condition', () => { r.conds.splice(i, 1); draw(); }))), h('button.link', { type: 'button', onclick: () => { r.conds.push({ field: 'subject', op: 'contains', value: '' }); draw(); } }, 'Add condition'));
+    fill(as, ...r.actions.map((a, i) => h('div.line', {}, sel(DO, a.do, v => { a.do = v; a.value = ''; draw(); }),
+      a.do === 'move' && h('select', { onchange: async e => { if (e.target.value === '+') { const n = await ask('New folder', '', 'Create'); if (n) { const x = await api('folder', { do: 'create', parent: 0, name: n }).catch(oops); await refresh(); if (x) a.value = String(x.id); } draw(); } else a.value = e.target.value; } }, h('option', { value: '' }, 'Choose a folder'), S.boot.folders.filter(f => f.kind !== 'outbox' && f.kind !== 'drafts').map(f => h('option', { value: String(f.id), selected: String(f.id) === a.value }, folderPath(f))), h('option', { value: '+' }, 'New folder…')),
+      a.do === 'label' && h('input', { value: a.value, placeholder: 'Label name', 'aria-label': 'Label name', list: 'lbls', oninput: e => { a.value = e.target.value; } }), a.do === 'forward' && h('input', { value: a.value, placeholder: 'name@example.com', 'aria-label': 'Forward to', oninput: e => { a.value = e.target.value; } }),
+      r.actions.length > 1 && btn('x', 'Remove action', () => { r.actions.splice(i, 1); draw(); }))), h('button.link', { type: 'button', onclick: () => { r.actions.push({ do: 'read', value: '' }); draw(); } }, 'Add action'),
+      r.actions.some(a => a.do === 'forward') && h('p.note', {}, 'Only mail that arrives from now on is forwarded. Automatic replies and already forwarded mail are left out, so two forwarding mailboxes cannot loop.'));
+  };
+  draw();
+  const where = h('select', {}, S.boot.folders.filter(f => f.total && !['outbox', 'drafts'].includes(f.kind)).map(f => h('option', { value: String(f.id) }, folderPath(f))));
+  const act = async (e, fn) => { const b = e.currentTarget; b.disabled = true; try { await fn(); } catch (x) { oops(x); } b.disabled = false; };
+  fill(el, h('h3', {}, r.id ? 'Edit rule' : 'New rule'), h('datalist', { id: 'lbls' }, S.boot.labels.map(l => h('option', { value: l.name }))), h('div.form', {}, h('label.fld', {}, h('span', {}, 'Name'), h('input', { value: r.name, oninput: e => { r.name = e.target.value; } })),
+    h('div.fld', {}, h('span', {}, 'When'), sel({ 0: 'all of these are true', 1: 'any of these is true' }, r.any ? '1' : '0', v => { r.any = v === '1'; })), cs, h('div.fld', {}, h('span', {}, 'Then')), as,
+    where.options.length && h('div.fld', {}, h('span', {}, 'Existing mail'), h('span.line', {}, where, h('button.btn', { type: 'button', onclick: e => act(e, async () => { const x = await api('rule', { do: 'run', rule: r, folder: +where.value }); toast(num(x.count) + ' messages changed.'); refresh(true); }) }, 'Apply now')))),
+    h('div.row2', {}, h('button.btn.primary', { type: 'button', onclick: e => act(e, async () => { await api('rule', { do: 'save', rule: r }); await refresh(); tab('rules'); }) }, 'Save rule'), h('button.btn', { type: 'button', onclick: () => tab('rules') }, 'Cancel'), h('span.grow'), r.id > 0 && h('button.btn.danger', { type: 'button', onclick: e => act(e, async () => { await api('rule', { do: 'delete', rule: r }); await refresh(); tab('rules'); }) }, 'Delete')));
+}
+
+// ---- labels ----
+function labels(el) {
+  const save = o => api('label', o).then(() => refresh(true)).then(again).catch(oops);
+  put(el, h('h3', {}, 'Labels'), h('p.lead', {}, 'A message has one folder but can carry several labels. Outlook categories become labels when you import.'),
+    ...S.boot.labels.map(l => h('div.item', {}, h('input.col', { type: 'color', value: l.color, 'aria-label': 'Colour of ' + l.name, onchange: e => save({ ...l, color: e.target.value }) }), h('b.grow', {}, l.name), h('button.btn', { type: 'button', onclick: async () => { const n = await ask('Rename label', l.name); if (n) save({ ...l, name: n }); } }, 'Rename'), btn('trash', 'Delete label', async () => { if (await sure('Delete the label "' + l.name + '"?', 'The messages themselves are kept.', 'Delete label')) save({ ...l, delete: true }); }))),
+    h('button.btn.primary', { type: 'button', onclick: async () => { const n = await ask('New label', '', 'Create'); if (n) save({ name: n, color: ['#1a73e8', '#188038', '#d93025', '#e37400', '#9334e6', '#12858d'][S.boot.labels.length % 6] }); } }, 'New label'));
+}
+
+// ---- import ----
+const ups = new Map(); // name -> {file, have, state}
+let jobsEl, upsEl, merge = true;
+export function jobsChanged() { if (jobsEl?.isConnected) drawJobs(); }
+function importer(el) {
+  const file = h('input', { type: 'file', multiple: true, accept: '.pst,.ost', hidden: true, onchange: () => { add([...file.files]); file.value = ''; } });
+  const zone = h('div.zone', { ondragover: e => { e.preventDefault(); zone.classList.add('drop'); }, ondragleave: () => zone.classList.remove('drop'), ondrop: e => { e.preventDefault(); zone.classList.remove('drop'); add([...e.dataTransfer.files]); } }, icon('upload', 32), h('p', {}, 'Drop .pst or .ost files here'), h('div', {}, h('button.btn.primary', { type: 'button', onclick: () => file.click() }, 'Upload from this computer'), h('button.btn', { type: 'button', onclick: () => browse('') }, 'Choose on the Mailroom computer')), file);
+  jobsEl = h('div'); upsEl = h('div');
+  put(el, h('h3', {}, 'Import Outlook files'), h('p.lead', {}, 'Close Outlook before you start. Your files are only read, never changed. Importing the same file twice adds nothing twice.'), zone,
+    opt('Combine with my folders', 'Inbox goes into Inbox, Sent Items into Sent, and so on. When off, each file keeps its own top folder.', tick(merge, v => { merge = v; })), upsEl, jobsEl);
+  drawJobs(); drawUps();
+}
+function add(files) {
+  for (const f of files) { if (!/\.(pst|ost)$/i.test(f.name)) { toast(f.name + ' is not an Outlook data file.'); continue; } if (!ups.has(f.name)) ups.set(f.name, { file: f, have: 0, state: 'wait', merge }); }
+  drawUps(); pump();
+}
+let pumping = false;
+// Files go up in pieces, one file at a time. An interrupted upload carries on where it stopped.
+async function pump() {
+  if (pumping) return; pumping = true;
+  for (let u; (u = [...ups.values()].find(u => u.state === 'wait'));) {
+    u.state = 'up'; const f = u.file, q = `upload?name=${encodeURIComponent(f.name)}&size=${f.size}`; let tries = 0; const t0 = Date.now();
+    try { u.have = (await api(q)).have; } catch (e) { u.state = 'fail'; u.error = e.message; }
+    const from = u.have;
+    while (u.state === 'up' && u.have < f.size) {
+      try {
+        const r = await api(`${q}&offset=${u.have}&merge=${u.merge ? 1 : 0}`, undefined, { method: 'PUT', headers: { 'X-Mailroom': '1' }, body: f.slice(u.have, u.have + 16777216) });
+        u.have = r.have; tries = 0; u.speed = (u.have - from) / ((Date.now() - t0) / 1000);
+      } catch (e) { if (e.name === 'NotReadableError' || ++tries > 20) { u.state = 'fail'; u.error = e.message; } else await new Promise(r => setTimeout(r, Math.min(30000, 1000 * tries))); }
+      drawUps();
+    }
+    if (u.state === 'up') ups.delete(f.name);
+    drawUps();
+  }
+  pumping = false;
+}
+const left = s => s > 5400 ? Math.round(s / 3600) + ' hours left' : s > 90 ? Math.round(s / 60) + ' minutes left' : 'about a minute left';
+function drawUps() {
+  if (!upsEl?.isConnected) return;
+  fill(upsEl, ...[...ups.values()].map(u => h('div.item.col', {}, h('div.row2', {}, h('b.grow', {}, 'Uploading ' + u.file.name), h('button.link', { type: 'button', onclick: () => { if (u.state === 'fail') { u.state = 'wait'; pump(); } else { u.state = 'stop'; ups.delete(u.file.name); } drawUps(); } }, u.state === 'fail' ? 'Try again' : 'Stop')), h('progress', { max: u.file.size, value: u.have }), h('p' + (u.state === 'fail' ? '.bad' : ''), {}, u.state === 'fail' ? u.error : u.state === 'wait' ? 'Waiting' : `${size(u.have)} of ${size(u.file.size)}` + (u.speed ? ` · ${size(u.speed)}/s · ${left((u.file.size - u.have) / u.speed)}` : '')))));
+  if (ups.size) upsEl.append(h('p.note', {}, 'Keep this browser tab open until the upload finishes. If it stops, choose the same file again and it continues.'));
+}
+addEventListener('beforeunload', e => { if ([...ups.values()].some(u => u.state === 'up')) e.preventDefault(); });
+function drawJobs() {
+  const ST = { queued: 'Waiting', running: 'Importing', done: 'Finished', failed: 'Stopped by a problem', cancelled: 'Cancelled' };
+  fill(jobsEl, ...[...S.boot.jobs].reverse().map(j => h('div.item.col', {}, h('div.row2', {}, h('b.grow', {}, j.name), h('span.stt.' + j.state, {}, ST[j.state]), ['failed', 'cancelled'].includes(j.state) && h('button.link', { type: 'button', onclick: async () => { await api('import', { cancel: j.id }).catch(oops); api('import', { path: j.path, merge: j.merge }).catch(oops); } }, 'Resume'), h('button.link', { type: 'button', onclick: () => api('import', { cancel: j.id }).catch(oops) }, j.state === 'running' ? 'Cancel' : 'Clear')),
+    j.state === 'running' && h('progress', { max: j.total || 1, value: j.done }),
+    h('p', {}, j.state === 'queued' ? '' : `${num(j.added)} messages added` + (j.state === 'running' ? ` · ${num(j.done)} of ${num(j.total)} read` + (j.rate ? ` · ${left((j.total - j.done) / j.rate)}` : '') : '') + (j.duplicates ? ` · ${num(j.duplicates)} already here` : '') + (j.contacts ? ` · ${num(j.contacts)} contacts` : '') + (j.skipped ? ` · ${num(j.skipped)} calendar, task or other items left out` : '') + (j.unreadable ? ` · ${num(j.unreadable)} could not be read` : '')),
+    j.error && h('p.bad', {}, j.error))));
+}
+async function browse(dir) {
+  let d; const list = h('div.brw'), path = h('input', { 'aria-label': 'Folder', onkeydown: e => { if (e.key === 'Enter') go(path.value); } }), sel = new Set();
+  const go = async p => {
+    let r; try { r = await api('browse?dir=' + encodeURIComponent(p)); } catch (e) { return oops(e); }
+    path.value = r.dir;
+    fill(list, ...[r.parent !== r.dir && h('button', { type: 'button', onclick: () => go(r.parent) }, icon('back', 18), 'Up one level'), ...r.entries.map(e => e.dir ? h('button', { type: 'button', onclick: () => go(e.path) }, icon('folder', 18), e.name) : h('label', {}, h('input', { type: 'checkbox', checked: sel.has(e.path), onchange: x => x.target.checked ? sel.add(e.path) : sel.delete(e.path) }), h('b.grow', {}, e.name), size(e.size)))].filter(Boolean));
+    if (!r.entries.length) list.append(h('p.note', {}, 'No folders or Outlook files here.'));
+  };
+  d = dialog('Choose Outlook files', h('div', {}, path, list), [{ text: 'Cancel' }, { text: 'Import selected', primary: true, run: async () => { if (!sel.size) { toast('Tick at least one file.'); return false; } for (const p of sel) await api('import', { path: p, merge }); } }]);
+  go(dir);
+}

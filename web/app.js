@@ -1,0 +1,444 @@
+// The shell: navigation, message list, search, shortcuts and live updates.
+import { h, icon, btn, $, api, when, num, avatar, toast, oops, menu, closeMenu, dialog, ask, sure, debounce, mark, fill } from './util.js';
+import { showConv, clearReader, forget, prefetch, readerKey, refreshConv } from './reader.js';
+import { compose, composeFrom } from './composer.js';
+import { openSettings, jobsChanged } from './settings.js';
+
+export const S = { boot: null, view: '1', filter: '', q: '', rows: [], next: 0, terms: [], sel: new Set(), all: false, cur: 0, open: 0, focus: -1, set: {} };
+const DEF = { group: true, pane: 'right', density: 'cozy', theme: 'auto', images: 'ask', undo: 10, trusted: [], closed: [] };
+const VIRTUAL = { starred: ['Starred', 'star'], unread: ['Unread', 'mail'], all: ['All mail', 'all'] };
+const KIND = { inbox: 'inbox', sent: 'send', drafts: 'drafts', outbox: 'outbox', archive: 'archive', spam: 'spam', trash: 'trash' };
+const wide = matchMedia('(min-width: 1000px)');
+const split = () => S.set.pane !== 'off' && wide.matches;
+export const folder = id => S.boot.folders.find(f => f.id == id);
+const el = {};
+
+// ---- start-up ----
+async function load() {
+  S.boot = await api('boot');
+  S.set = { ...DEF, ...S.boot.settings };
+  look();
+}
+export function look() {
+  const dark = S.set.theme === 'dark' || (S.set.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.documentElement.dataset.density = S.set.density;
+  document.body.classList.toggle('split', split());
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', look);
+wide.addEventListener('change', () => { look(); measure(); });
+export async function saveSettings(p) {
+  Object.assign(S.set, p); look();
+  await api('setting', S.set).catch(oops);
+}
+
+function shell() {
+  el.q = h('input', { type: 'search', placeholder: 'Search mail', 'aria-label': 'Search mail', autocomplete: 'off', spellcheck: 'false' });
+  el.q.id = 'q';
+  el.quick = h('div.quick', { hidden: true });
+  el.nav = h('nav.side', { 'aria-label': 'Folders' });
+  el.bar = h('div.bar');
+  el.scroll = h('div.scroll', { tabindex: '-1' });
+  el.space = h('div.space', { role: 'list' });
+  el.scroll.append(el.space);
+  el.reader = h('section.reader', { 'aria-label': 'Message' });
+  el.list = h('section.list', { 'aria-label': 'Messages' }, el.bar, el.scroll);
+  el.grip = h('div.grip', { 'aria-hidden': 'true' });
+  el.sync = btn('sync', 'Check for new mail', () => { api('account', { do: 'sync', account: {} }).catch(oops); if (!S.boot.accounts.some(a => a.receive)) openSettings('accounts'); });
+  $('#app').replaceChildren(
+    h('header.top', {}, btn('menu', 'Folders', () => document.body.classList.toggle(innerWidth < 760 ? 'nav-open' : 'nav-min')),
+      h('a.brand', { href: '#/f/1' }, h('img', { src: '/icon.svg', width: '30', height: '30', alt: '' }), h('span', {}, 'Mailroom')),
+      h('form.find', { role: 'search', onsubmit: e => { e.preventDefault(); runSearch(); } }, icon('search'), el.q, btn('x', 'Clear search', clearSearch, 'clr'), btn('tune', 'Search options', advanced), el.quick),
+      h('div.right', {}, el.sync, btn('gear', 'Settings', () => openSettings()))),
+    h('div.body', {}, el.nav, h('div.shade', { onclick: () => document.body.classList.remove('nav-open') }), h('main', {}, el.list, el.grip, el.reader)));
+  const w = localStorage.getItem('listw'); if (w) el.list.style.setProperty('--listw', w);
+  el.grip.addEventListener('pointerdown', e => {
+    el.grip.setPointerCapture(e.pointerId); document.body.classList.add('drag');
+    const x0 = el.list.getBoundingClientRect().left;
+    const mv = e => { el.list.style.setProperty('--listw', Math.max(300, Math.min(e.clientX - x0, innerWidth * .6)) + 'px'); };
+    el.grip.addEventListener('pointermove', mv);
+    el.grip.addEventListener('pointerup', () => { el.grip.removeEventListener('pointermove', mv); document.body.classList.remove('drag'); localStorage.setItem('listw', el.list.style.getPropertyValue('--listw')); }, { once: true });
+  });
+  el.scroll.addEventListener('scroll', paint, { passive: true });
+  new ResizeObserver(measure).observe(el.scroll);
+  searchBox();
+}
+
+// ---- folders ----
+export function drawNav() {
+  const b = S.boot, kids = {}, off = new Set(S.set.closed);
+  for (const f of b.folders) (kids[f.parent] ||= []).push(f);
+  const drop = (n, id) => {
+    n.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('x-mail')) { e.preventDefault(); n.classList.add('drop'); } });
+    n.addEventListener('dragleave', () => n.classList.remove('drop'));
+    n.addEventListener('drop', e => { e.preventDefault(); n.classList.remove('drop'); act('move', String(id), JSON.parse(e.dataTransfer.getData('x-mail'))); });
+    return n;
+  };
+  const item = (f, d) => {
+    const ks = kids[f.id] || [], shut = off.has(f.id);
+    const n = f.kind === 'drafts' || f.kind === 'outbox' ? f.total : f.kind === 'trash' || f.kind === 'sent' ? 0 : f.unread;
+    const a = drop(h('a.nv', { href: '#/f/' + f.id, 'data-v': String(f.id), style: { '--d': d }, title: f.name + ' · ' + num(f.total) + ' messages', oncontextmenu: e => { e.preventDefault(); folderMenu({ x: e.clientX, y: e.clientY }, f); } },
+      ks.length ? h('button.tw' + (shut ? '' : '.open'), { type: 'button', 'aria-label': (shut ? 'Expand ' : 'Collapse ') + f.name, onclick: e => { e.preventDefault(); e.stopPropagation(); shut ? off.delete(f.id) : off.add(f.id); saveSettings({ closed: [...off] }); drawNav(); } }, icon('right', 14)) : h('span.tw'),
+      icon(KIND[f.kind] || 'folder'), h('span.grow', {}, f.name), n > 0 && h('b', {}, num(n)), btn('more', 'Options for ' + f.name, e => { e.preventDefault(); e.stopPropagation(); folderMenu(e.currentTarget, f); })), f.id);
+    if (n > 0 && f.kind !== 'drafts') a.classList.add('has');
+    return [a, shut ? [] : ks.map(k => item(k, d + 1))];
+  };
+  const by = k => b.folders.find(f => f.kind === k);
+  const virt = v => h('a.nv', { href: '#/' + v, 'data-v': v }, h('span.tw'), icon(VIRTUAL[v][1]), h('span.grow', {}, VIRTUAL[v][0]));
+  const custom = (kids[0] || []).filter(f => !f.kind);
+  const top = el.nav.scrollTop;
+  fill(el.nav, 
+    h('button.new', { type: 'button', onclick: () => compose() }, icon('pen'), h('span', {}, 'Compose')),
+    ...[item(by('inbox'), 0), virt('starred'), virt('unread'), item(by('drafts'), 0), item(by('sent'), 0), by('outbox').total ? item(by('outbox'), 0) : [], item(by('archive'), 0), virt('all'), item(by('spam'), 0), item(by('trash'), 0)].flat(9),
+    h('div.nh', {}, h('span.grow', {}, 'Folders'), btn('plus', 'New folder', () => newFolder(0))),
+    ...custom.map(f => item(f, 0)).flat(9), !custom.length && h('p.nn', {}, 'Create folders to organize your mail.'),
+    h('div.nh', {}, h('span.grow', {}, 'Labels'), btn('plus', 'New label', () => openSettings('labels'))),
+    ...b.labels.map(l => h('a.nv', { href: '#/label/' + l.id, 'data-v': 'label:' + l.id }, h('span.tw'), h('span.dot', { style: { background: l.color } }), h('span.grow', {}, l.name))));
+  el.nav.scrollTop = top;
+  markNav();
+  const job = b.jobs.find(j => j.state === 'running');
+  if (job) el.nav.append(h('button.job', { type: 'button', onclick: () => openSettings('import') }, h('span', {}, 'Importing ' + job.name), h('progress', { max: job.total || 1, value: job.done }), h('small', {}, `${num(job.done)} of ${num(job.total)}`)));
+  const syncing = b.accounts.some(a => a.syncing), bad = b.accounts.find(a => a.lastError);
+  el.sync.classList.toggle('spin', syncing); el.sync.classList.toggle('bad', !!bad);
+  el.sync.title = bad ? bad.email + ': ' + bad.lastError : syncing ? 'Checking for new mail' : 'Check for new mail';
+  const un = by('inbox').unread;
+  document.title = (un ? `(${num(un)}) ` : '') + title() + ' · Mailroom';
+}
+const markNav = () => el.nav.querySelectorAll('.nv').forEach(a => { const on = !S.q && a.dataset.v === S.view; a.classList.toggle('on', on); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
+export const title = () => S.q ? 'Search results' : VIRTUAL[S.view]?.[0] || (S.view.startsWith('label:') ? S.boot.labels.find(l => 'label:' + l.id === S.view)?.name : folder(S.view)?.name) || 'Mail';
+export async function newFolder(parent) {
+  const name = await ask(parent ? 'New folder in ' + folder(parent).name : 'New folder', '', 'Create');
+  if (name) try { const r = await api('folder', { do: 'create', parent, name }); await refresh(); return r.id; } catch (e) { oops(e); }
+}
+function folderMenu(at, f) {
+  const run = o => api('folder', { id: f.id, ...o }).then(refresh).catch(oops);
+  menu(at, [
+    { text: 'Mark all as read', icon: 'mailopen', run: () => api('act', { all: true, view: String(f.id), filter: 'unread', do: 'read' }).then(r => { toast(num(r.count) + ' marked as read.'); refresh(true); }).catch(oops) },
+    f.kind !== 'outbox' && { text: 'New folder inside', icon: 'plus', run: () => newFolder(f.id) },
+    !f.kind && { text: 'Rename', icon: 'pen', run: async () => { const name = await ask('Rename folder', f.name); if (name) run({ do: 'rename', name }); } },
+    !f.kind && { text: 'Move to…', icon: 'folder', run: () => pickFolder(at, p => run({ do: 'move', parent: +p }), true) },
+    !f.kind && { text: 'Delete folder', icon: 'trash', run: async () => { if (await sure('Delete "' + f.name + '"?', 'Everything in it, including subfolders, moves to Trash.', 'Delete folder')) { await run({ do: 'delete' }); if (S.view == f.id) location.hash = '#/f/1'; } } },
+    (f.kind === 'trash' || f.kind === 'spam') && { text: 'Empty ' + f.name.toLowerCase(), icon: 'trash', run: () => empty(f) },
+  ]);
+}
+async function empty(f) {
+  if (await sure(`Empty ${f.name}?`, `${num(f.total)} messages will be deleted for good.`, 'Delete for good')) api('folder', { do: 'empty', id: f.id }).then(() => refresh(true)).catch(oops);
+}
+export function folderPath(f) { const p = [f.name]; while (f.parent && (f = folder(f.parent))) p.unshift(f.name); return p.join(' / '); }
+export function pickFolder(at, run, root) {
+  menu(at, [root && { text: '(top level)', icon: 'folder', run: () => run('0') }, ...S.boot.folders.filter(f => f.kind !== 'outbox').map(f => ({ text: folderPath(f), icon: KIND[f.kind] || 'folder', run: () => run(String(f.id)) })),
+    !root && { text: 'New folder…', icon: 'plus', run: async () => { const id = await newFolder(0); if (id) run(String(id)); } }], { find: 'Move to folder' });
+}
+export function pickLabel(at, has, run) {
+  menu(at, [...S.boot.labels.map(l => ({ text: l.name, color: l.color, checked: has.includes(l.id), run: () => run(l.name, !has.includes(l.id)) })),
+    { text: 'New label…', icon: 'plus', run: async () => { const n = await ask('New label', '', 'Create'); if (n) run(n, true); } }], { find: 'Label as' });
+}
+
+// ---- message list ----
+let rowH = 40, req = 0, busy = false;
+const pool = new Map();
+const query = c => S.q ? `search?q=${encodeURIComponent(S.q)}&cursor=${c}` : `list?view=${S.view}&filter=${S.filter}&cursor=${c}`;
+async function fetchList(keep) {
+  const id = ++req;
+  if (!keep) { S.rows = []; S.next = 0; S.sel.clear(); S.all = false; S.focus = -1; el.scroll.scrollTop = 0; el.list.classList.add('wait'); paint(); drawBar(); }
+  try {
+    const r = await api(query(0));
+    if (id !== req) return;
+    if (keep && S.rows.length > r.rows.length && r.next) {
+      const ids = new Set(r.rows.map(x => x.conv)), last = r.rows.at(-1).id;
+      S.rows = [...r.rows, ...S.rows.filter(x => x.id < last && !ids.has(x.conv))];
+    } else { S.rows = r.rows; S.next = r.next; }
+    S.terms = r.terms || []; S.ms = r.ms;
+  } catch (e) { if (id === req) oops(e); }
+  if (id !== req) return;
+  el.list.classList.remove('wait');
+  if (S.cur) S.focus = S.rows.findIndex(r => r.id === S.cur);
+  drawBar(); paint(true);
+}
+async function more() {
+  if (busy || !S.next) return;
+  busy = true; const id = req;
+  try {
+    const r = await api(query(S.next));
+    if (id === req) { const seen = new Set(S.rows.map(x => S.set.group ? x.conv : x.id)); S.rows.push(...r.rows.filter(x => !seen.has(S.set.group ? x.conv : x.id))); S.next = r.next; paint(); drawBar(); }
+  } catch (e) { oops(e); } finally { busy = false; }
+  if (id === req && S.next && el.space.offsetHeight < el.scroll.clientHeight) more();
+}
+function measure() {
+  const three = el.scroll.clientWidth < 720;
+  el.list.classList.toggle('stack', three);
+  rowH = three ? { compact: 62, cozy: 76, roomy: 88 }[S.set.density] : { compact: 30, cozy: 40, roomy: 50 }[S.set.density];
+  el.space.style.setProperty('--rh', rowH + 'px');
+  paint(true);
+}
+export { measure };
+// paint draws only the rows on screen, so a folder of any size scrolls smoothly.
+function paint(fresh) {
+  if (!S.boot) return;
+  const n = S.rows.length;
+  if (fresh === true) { pool.forEach(e => e.remove()); pool.clear(); }
+  el.space.style.height = (n * rowH + (S.next ? 60 : 0)) + 'px';
+  $('.none', el.scroll)?.remove();
+  if (!n && !el.list.classList.contains('wait')) el.scroll.append(nothing());
+  const a = Math.max(0, Math.floor(el.scroll.scrollTop / rowH) - 6), z = Math.min(n, Math.ceil((el.scroll.scrollTop + el.scroll.clientHeight) / rowH) + 6);
+  const want = new Set();
+  for (let i = a; i < z; i++) want.add(S.rows[i].id);
+  for (const [id, e] of pool) if (!want.has(id)) { e.remove(); pool.delete(id); }
+  for (let i = a; i < z; i++) {
+    const r = S.rows[i]; let e = pool.get(r.id);
+    if (!e) { e = row(r); pool.set(r.id, e); el.space.append(e); }
+    e.style.transform = `translateY(${i * rowH}px)`;
+    e.classList.toggle('sel', S.sel.has(r.id)); e.classList.toggle('open', r.conv === S.open); e.classList.toggle('foc', i === S.focus);
+  }
+  if (S.next && z > n - 25) more();
+}
+function nothing() {
+  const total = S.boot.folders.reduce((a, f) => a + f.total, 0);
+  if (!total && !S.q) return h('div.none.hello', {}, h('h2', {}, 'Welcome to Mailroom'), h('p', {}, 'Bring in your Outlook files, then add the account you want to send and receive with.'),
+    h('div', {}, h('button.btn.primary', { type: 'button', onclick: () => openSettings('import') }, 'Import Outlook files'), h('button.btn', { type: 'button', onclick: () => openSettings('accounts') }, 'Add an account')));
+  return h('div.none', {}, h('p', {}, S.q ? 'No mail matches this search.' : S.filter ? 'Nothing here matches the filter.' : 'Nothing in ' + title() + '.'),
+    S.q && !/in:(anywhere|trash|spam)/.test(S.q) && h('button.btn', { type: 'button', onclick: () => { el.q.value = S.q + ' in:anywhere'; runSearch(); } }, 'Include Trash and Spam'));
+}
+function row(r) {
+  const sent = r.folder === 3 || r.folder === 2 || r.folder === 4;
+  const who = sent ? 'To: ' + (r.to || '(no recipient)') : r.fromName || r.fromEmail || '(unknown)';
+  const labels = (r.labels || []).map(id => S.boot.labels.find(l => l.id === id)).filter(Boolean);
+  const stop = f => e => { e.stopPropagation(); f(e); };
+  const e = h('div.row' + (r.unread ? '.un' : ''), { role: 'listitem', draggable: true },
+    h('label.ck', { onclick: e => e.stopPropagation() }, h('input', { type: 'checkbox', checked: S.sel.has(r.id), 'aria-label': 'Select ' + r.subject, onclick: e => { pick(r, e.shiftKey, e.target.checked); } })),
+    h('button.st' + (r.starred ? '.on' : ''), { type: 'button', 'aria-label': r.starred ? 'Remove star' : 'Add star', onclick: stop(() => act('star', r.starred ? '0' : '1', [r.id])) }, icon('star', 18)),
+    h('span.who', {}, ...mark(who, S.terms), r.count > 1 && h('i', {}, ' ' + r.count)),
+    h('span.txt', {}, r.error && h('span.err', {}, 'Not sent'), r.importance === 2 && h('span.imp', { title: 'High importance' }, '!'),
+      labels.map(l => h('span.lb', { style: { '--c': l.color } }, l.name)),
+      S.q && r.folder !== 1 && folder(r.folder) && h('span.fo', {}, folder(r.folder).name),
+      h('span.sub', {}, ...mark(r.subject || '(no subject)', S.terms)), h('span.sn', {}, ...mark(r.error || r.snippet, S.terms))),
+    h('span.mk', {}, r.replied && icon('reply', 15), r.forwarded && icon('forward', 15), r.files > 0 && icon('clip', 16)),
+    h('time', {}, when(r.date)),
+    h('span.quickbar', {}, btn('archive', 'Archive', stop(() => act('move', '5', [r.id]))), btn('trash', 'Delete', stop(() => del([r.id]))), btn(r.unread ? 'mailopen' : 'mail', r.unread ? 'Mark as read' : 'Mark as unread', stop(() => act(r.unread ? 'read' : 'unread', '', [r.id])))));
+  e.addEventListener('click', ev => {
+    if (ev.ctrlKey || ev.metaKey) return pick(r, false, !S.sel.has(r.id));
+    if (ev.shiftKey) { getSelection()?.removeAllRanges(); return pick(r, true, true); }
+    open(r);
+  });
+  let t;
+  e.addEventListener('pointerenter', () => { t = setTimeout(() => r.folder !== 2 && prefetch(r), 60); });
+  e.addEventListener('pointerleave', () => clearTimeout(t));
+  e.addEventListener('contextmenu', ev => { ev.preventDefault(); rowMenu({ x: ev.clientX, y: ev.clientY }, r); });
+  e.addEventListener('dragstart', ev => {
+    const ids = S.sel.has(r.id) ? [...S.sel] : [r.id];
+    ev.dataTransfer.setData('x-mail', JSON.stringify(ids)); ev.dataTransfer.effectAllowed = 'move';
+    const g = h('div.ghost', {}, num(ids.length) + (ids.length === 1 ? ' conversation' : ' conversations')); document.body.append(g);
+    ev.dataTransfer.setDragImage(g, -8, -8); setTimeout(() => g.remove());
+  });
+  return e;
+}
+let anchor = -1;
+function pick(r, range, on) {
+  const i = S.rows.indexOf(r); S.all = false;
+  if (range && anchor >= 0) for (let k = Math.min(i, anchor); k <= Math.max(i, anchor); k++) S.sel.add(S.rows[k].id);
+  else on ? S.sel.add(r.id) : S.sel.delete(r.id);
+  anchor = i; S.focus = i; drawBar(); paint(true);
+}
+function rowMenu(at, r) {
+  const ids = S.sel.has(r.id) ? [...S.sel] : [r.id], one = ids.length === 1;
+  menu(at, [
+    one && r.folder !== 2 && { text: 'Reply', icon: 'reply', run: () => composeFrom('reply', r.id) }, one && r.folder !== 2 && { text: 'Reply all', icon: 'replyall', run: () => composeFrom('all', r.id) }, one && r.folder !== 2 && { text: 'Forward', icon: 'forward', run: () => composeFrom('forward', r.id) },
+    one && { sep: 1 },
+    { text: r.unread ? 'Mark as read' : 'Mark as unread', icon: r.unread ? 'mailopen' : 'mail', run: () => act(r.unread ? 'read' : 'unread', '', ids) },
+    { text: 'Move to…', icon: 'folder', run: () => pickFolder(at, f => act('move', f, ids)) }, { text: 'Label as…', icon: 'label', run: () => pickLabel(at, r.labels || [], (n, on) => act(on ? 'label' : 'unlabel', n, ids)) },
+    { text: 'Archive', icon: 'archive', run: () => act('move', '5', ids) }, { text: 'Delete', icon: 'trash', run: () => del(ids) }, { sep: 1 },
+    one && r.fromEmail && { text: 'Find mail from ' + (r.fromName || r.fromEmail), icon: 'search', run: () => { el.q.value = 'from:' + r.fromEmail + ' '; runSearch(); } },
+    one && r.fromEmail && { text: 'Create a rule from this…', icon: 'rule', run: () => openSettings('rules', { from: r.fromEmail, name: r.fromName }) },
+  ]);
+}
+function drawBar() {
+  const n = S.sel.size, f = folder(S.view), some = n > 0;
+  const box = h('input', { type: 'checkbox', 'aria-label': 'Select all', checked: some && n === S.rows.length, onclick: () => { some ? S.sel.clear() : S.rows.forEach(r => S.sel.add(r.id)); S.all = false; drawBar(); paint(true); } });
+  box.indeterminate = some && n < S.rows.length;
+  const ids = () => [...S.sel], sel = S.rows.filter(r => S.sel.has(r.id)), unread = sel.some(r => r.unread);
+  const has = sel.length ? (sel[0].labels || []).filter(l => sel.every(r => r.labels?.includes(l))) : [];
+  const total = S.q || !f ? '' : S.filter ? '' : num(f.total) + (f.total === 1 ? ' message' : ' messages');
+  el.bar.replaceChildren(...[h('label.ck', {}, box), ...(some ? [
+    h('span.cnt', {}, S.all ? 'All selected' : num(n) + ' selected'),
+    btn('archive', 'Archive', () => act('move', '5', ids())), btn('trash', S.view === '7' ? 'Delete for good' : 'Delete', () => del(ids())), btn('spam', S.view === '6' ? 'Not spam' : 'Report spam', () => act('move', S.view === '6' ? '1' : '6', ids())),
+    btn(unread ? 'mailopen' : 'mail', unread ? 'Mark as read' : 'Mark as unread', () => act(unread ? 'read' : 'unread', '', ids())), btn('folder', 'Move to', e => pickFolder(e.currentTarget, v => act('move', v, ids()))), btn('label', 'Label', e => pickLabel(e.currentTarget, has, (l, on) => act(on ? 'label' : 'unlabel', l, ids()))),
+  ] : [h('h1', {}, title()), h('span.cnt' + (S.q ? '' : '.tot'), {}, S.q ? (S.ms != null ? `${S.rows.length}${S.next ? '+' : ''} found in ${S.ms < 10 ? S.ms.toFixed(1) : Math.round(S.ms)} ms` : '') : total), h('span.grow'),
+    (S.view === '7' || S.view === '6') && !S.q && f.total > 0 && h('button.link', { type: 'button', onclick: () => empty(f) }, 'Empty ' + f.name),
+    !S.q && ['', 'unread', 'files'].map(v => h('button.chip' + (S.filter === v ? '.on' : ''), { type: 'button', 'aria-pressed': String(S.filter === v), onclick: () => { S.filter = v; fetchList(); } }, { '': 'All', unread: 'Unread', files: 'Attachments' }[v]))])].flat().filter(Boolean));
+  $('.allbar', el.list)?.remove();
+  if (some && n === S.rows.length && S.next) el.bar.after(h('div.allbar', {}, S.all ? 'Every message here is selected. ' : `The ${num(n)} loaded conversations are selected. `, h('button.link', { type: 'button', onclick: () => { S.all = !S.all; if (!S.all) S.sel.clear(); drawBar(); paint(true); } }, S.all ? 'Clear selection' : S.q ? 'Select everything that matches' : 'Select everything in ' + title())));
+}
+
+// ---- actions ----
+let lastUndo;
+const LEAVES = v => !(S.q || VIRTUAL[S.view] && v !== '7' && v !== '6' || S.view.startsWith('label:') && v !== '7');
+export async function act(what, value, ids, quiet) {
+  if (!ids.length) return;
+  const all = S.all && ids.length === S.sel.size, set = new Set(ids);
+  if (all && !await sure('Apply to everything?', 'This changes every message in ' + title() + ', including those not loaded yet.', 'Apply')) return;
+  // Show the result at once; the server catches up behind.
+  const gone = (what === 'move' && value !== S.view && LEAVES(value)) || what === 'delete';
+  const at = S.rows.findIndex(r => set.has(r.id));
+  const openGone = gone && S.rows.some(r => set.has(r.id) && r.conv === S.open);
+  for (const r of S.rows) if (set.has(r.id)) {
+    if (what === 'read') r.unread = false; if (what === 'unread') r.unread = true; if (what === 'star') r.starred = value === '1';
+    if (what === 'move' && !gone) r.folder = +value;
+    if (what === 'label' || what === 'unlabel') { const l = S.boot.labels.find(l => l.name === value); if (l) r.labels = what === 'label' ? [...new Set([...(r.labels || []), l.id])] : (r.labels || []).filter(x => x !== l.id); }
+    forget(r.conv);
+  }
+  if (gone) { S.rows = S.rows.filter(r => !set.has(r.id)); S.sel.clear(); S.all = false; }
+  paint(true); drawBar();
+  if (openGone) { const n = S.rows[Math.min(at, S.rows.length - 1)]; split() && n && S.set.advance !== false ? open(n) : closeConv(); }
+  try {
+    const r = await api('act', { ids, conv: S.set.group && what !== 'one', view: S.q || VIRTUAL[S.view] || S.view.startsWith('label:') ? '' : S.view, ...(all ? { all: true, q: S.q, view: S.view, filter: S.filter } : {}), do: what, value: value || '' });
+    if (what === 'label') await refresh(); else counts();
+    if (all) fetchList();
+    lastUndo = r.undo?.length ? r.undo : null;
+    if (!quiet && (gone || what === 'move' || all)) {
+      const f = what === 'move' && folder(value), k = ids.length === 1 ? 'Conversation' : num(all ? r.count : ids.length) + ' conversations';
+      toast(what === 'delete' ? k + ' deleted for good.' : f ? `${k} moved to ${f.name}.` : num(r.count) + ' messages updated.', lastUndo && 'Undo', undo);
+    }
+  } catch (e) { oops(e); fetchList(true); }
+}
+async function undo() {
+  if (!lastUndo) return;
+  const u = lastUndo; lastUndo = null;
+  try { await api('undo', u); toast('Undone.'); refresh(true); } catch (e) { oops(e); }
+}
+export async function del(ids) {
+  if (S.view === '7' || S.view === '6' || S.view === '2') {
+    if (S.view !== '2' && !await sure('Delete for good?', `${ids.length === 1 ? 'This conversation' : num(ids.length) + ' conversations'} cannot be recovered afterwards.`, 'Delete for good')) return;
+    return S.view === '2' ? act('move', '7', ids) : act('delete', '', ids);
+  }
+  act('move', '7', ids);
+}
+const counts = debounce(async () => { try { await load(); drawNav(); drawBar(); } catch { } }, 150);
+export async function refresh(list) { await load(); drawNav(); if (list) { forget(); await fetchList(true); } }
+const mailChanged = debounce(() => { forget(); refresh(true).then(() => refreshConv(el.reader, S.view)).catch(() => { }); }, 250);
+
+// ---- opening ----
+export async function open(r) {
+  S.focus = S.rows.indexOf(r);
+  if (r.folder === 2) { composeFrom('draft', r.id); paint(); return; }
+  const back = !S.open;
+  S.cur = r.id; S.open = r.conv;
+  document.body.classList.add('reading');
+  if (!split() && back) history.pushState({ conv: 1 }, '');
+  paint();
+  const was = r.unread;
+  await showConv(el.reader, r, S.view);
+  if (was && S.open === r.conv) act('read', '', [r.id], true);
+  const n = S.rows[S.focus + 1]; if (n && n.folder !== 2) prefetch(n);
+}
+export function closeConv(pop) {
+  if (!S.open) return;
+  S.open = 0; S.cur = 0; document.body.classList.remove('reading'); clearReader(el.reader); paint();
+  if (!split() && !pop && history.state?.conv) history.back();
+}
+addEventListener('popstate', () => { if (S.open && !split()) closeConv(true); });
+export function step(d) {
+  const i = Math.max(0, Math.min(S.rows.length - 1, S.focus + d)), r = S.rows[i];
+  if (!r) return;
+  S.focus = i;
+  const y = i * rowH;
+  if (y < el.scroll.scrollTop) el.scroll.scrollTop = y; else if (y + rowH > el.scroll.scrollTop + el.scroll.clientHeight) el.scroll.scrollTop = y + rowH - el.scroll.clientHeight;
+  if ((split() || S.open) && r.folder !== 2) openSoon(r); paint();
+}
+const openSoon = debounce(r => open(r), 40);
+
+// ---- search ----
+function searchBox() {
+  let pickd = -1, seq = 0;
+  const show = debounce(async () => {
+    const q = el.q.value, id = ++seq;
+    if (q.trim().length < 2) { el.quick.hidden = true; return; }
+    let r; try { r = await api('search?quick=1&q=' + encodeURIComponent(q)); } catch { return; }
+    if (id !== seq || document.activeElement !== el.q) return;
+    pickd = -1; el.quick.hidden = false;
+    el.quick.replaceChildren(...r.rows.map(x => h('button.qr', { type: 'button', onclick: () => { hideQuick(); quickOpen(x, q); } }, avatar(x.fromName, x.fromEmail, 30),
+      h('span.grow', {}, h('b', {}, ...mark(x.subject || '(no subject)', r.terms)), h('small', {}, ...mark((x.fromName || x.fromEmail) + ' · ' + x.snippet, r.terms))), x.files > 0 && icon('clip', 15), h('time', {}, when(x.date)))),
+      h('button.qr.all', { type: 'submit' }, icon('search', 18), r.rows.length ? `All results for "${q.trim()}"` : 'No matches so far', h('time', {}, r.ms < 10 ? r.ms.toFixed(1) + ' ms' : Math.round(r.ms) + ' ms')));
+  }, 50);
+  el.q.addEventListener('input', () => { el.q.form.classList.toggle('has', !!el.q.value); show(); });
+  el.q.addEventListener('focus', () => el.q.value && el.q.value !== S.q && show());
+  el.q.addEventListener('keydown', e => {
+    e.stopPropagation();
+    const bs = [...el.quick.querySelectorAll('.qr')];
+    if (e.key === 'Escape') { if (!el.quick.hidden) hideQuick(); else { clearSearch(); el.q.blur(); } }
+    else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !el.quick.hidden) { e.preventDefault(); bs[pickd]?.classList.remove('on'); pickd = (pickd + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length; bs[pickd].classList.add('on'); }
+    else if (e.key === 'Enter' && !el.quick.hidden && pickd >= 0) { e.preventDefault(); bs[pickd].click(); }
+  });
+  document.addEventListener('pointerdown', e => { if (!el.q.form.contains(e.target)) hideQuick(); });
+  function hideQuick() { seq++; el.quick.hidden = true; }
+  S.hideQuick = hideQuick;
+}
+async function quickOpen(x, q) { S.skip = x; location.hash = '#/search/' + encodeURIComponent(q.trim()); }
+function runSearch() { S.hideQuick(); const q = el.q.value.trim(); el.q.blur(); if (!q) return clearSearch(); const t = '#/search/' + encodeURIComponent(q); if (location.hash === t) fetchList(); else location.hash = t; }
+function clearSearch() { el.q.value = ''; el.q.form.classList.remove('has'); S.hideQuick(); if (S.q) location.hash = S.last || '#/f/1'; }
+function advanced() {
+  S.hideQuick();
+  const f = {};
+  const inp = (k, label, p = {}) => h('label.fld', {}, h('span', {}, label), f[k] = h('input', p));
+  const sel = (k, label, o) => h('label.fld', {}, h('span', {}, label), f[k] = h('select', {}, o.map(([v, t]) => h('option', { value: v }, t))));
+  const val = v => /\s/.test(v) ? `"${v}"` : v;
+  dialog('Search options', h('div.form', {}, inp('from', 'From'), inp('to', 'To'), inp('subject', 'Subject'), inp('has', 'Has the words'), inp('not', "Doesn't have"),
+    sel('in', 'Folder', [['', 'Everywhere except Trash and Spam'], ['anywhere', 'Everywhere'], ...S.boot.folders.map(x => [x.name, folderPath(x)])]), sel('label', 'Label', [['', 'Any'], ...S.boot.labels.map(l => [l.name, l.name])]),
+    inp('after', 'From date', { type: 'date' }), inp('before', 'Before date', { type: 'date' }), inp('larger', 'Larger than (MB)', { type: 'number', min: '0' }),
+    h('div.fld', {}, h('span'), h('span', {}, h('label.cb', {}, f.att = h('input', { type: 'checkbox' }), 'Has attachment'), h('label.cb', {}, f.un = h('input', { type: 'checkbox' }), 'Unread only')))),
+    [{ text: 'Cancel' }, {
+      text: 'Search', primary: true, run: () => {
+        const o = []; for (const k of ['from', 'to', 'subject', 'in', 'label', 'after', 'before']) if (f[k].value.trim()) o.push(k + ':' + val(f[k].value.trim()));
+        if (f.larger.value) o.push('larger:' + f.larger.value + 'M'); if (f.att.checked) o.push('has:attachment'); if (f.un.checked) o.push('is:unread');
+        for (const w of f.not.value.split(/\s+/).filter(Boolean)) o.push('-' + w); if (f.has.value.trim()) o.push(f.has.value.trim());
+        el.q.value = o.join(' '); el.q.form.classList.add('has'); runSearch();
+      }
+    }]);
+}
+
+// ---- routes ----
+function route() {
+  const [, a, ...b] = location.hash.split('/'), rest = b.join('/');
+  document.body.classList.remove('nav-open'); closeMenu();
+  const old = S.view + '\n' + S.q;
+  if (a === 'search' && rest) { S.q = decodeURIComponent(rest); el.q.value = S.q; el.q.form.classList.add('has'); S.view = 'all'; }
+  else { S.q = ''; el.q.value = ''; el.q.form.classList.remove('has'); S.view = a === 'f' && folder(b[0]) ? b[0] : a === 'label' ? 'label:' + b[0] : VIRTUAL[a] ? a : '1'; S.last = location.hash; }
+  if (old !== S.view + '\n' + S.q || !S.rows.length) { S.filter = ''; closeConv(true); fetchList().then(() => { if (S.skip) { const x = S.rows.find(r => r.conv === S.skip.conv) || S.skip; S.skip = null; open(x); } }); }
+  markNav(); document.title = title() + ' · Mailroom';
+}
+addEventListener('hashchange', route);
+
+// ---- keyboard ----
+export const KEYS = [['c', 'Compose'], ['/', 'Search'], ['j or ↓', 'Next conversation'], ['k or ↑', 'Previous conversation'], ['Enter or o', 'Open'], ['u or Esc', 'Back to list'], ['r', 'Reply'], ['a', 'Reply all'], ['f', 'Forward'], ['e', 'Archive'], ['# or Delete', 'Delete'], ['!', 'Report spam'], ['s', 'Star'], ['x', 'Select'], ['Shift+U', 'Mark as unread'], ['Shift+I', 'Mark as read'], ['v', 'Move to folder'], ['l', 'Label'], ['z', 'Undo'], ['g then i, s, d, t, a', 'Inbox, starred, drafts, sent, all mail'], ['Ctrl+Enter', 'Send'], ['?', 'Show shortcuts']];
+let g = 0;
+export function key(e) {
+  if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
+  const t = e.target; if (t?.closest?.('input,textarea,select,[contenteditable=true]') && t.type !== 'checkbox') return;
+  const r = S.rows[S.focus], ids = S.sel.size ? [...S.sel] : r ? [r.id] : [], at = S.open ? $('.rbar') || el.bar : el.bar;
+  const k = e.key;
+  if (Date.now() - g < 900) { g = 0; const to = { i: 'f/1', s: 'starred', d: 'f/2', t: 'f/3', a: 'all' }[k]; if (to) { location.hash = '#/' + to; e.preventDefault(); } return; }
+  const run = { c: () => compose(), '/': () => { el.q.focus(); el.q.select(); }, j: () => step(1), k: () => step(-1), ArrowDown: () => step(1), ArrowUp: () => step(-1), Enter: () => r && open(r), o: () => r && open(r), u: () => closeConv(), Escape: () => S.sel.size ? (S.sel.clear(), drawBar(), paint(true)) : closeConv(),
+    e: () => act('move', '5', ids), '#': () => ids.length && del(ids), Delete: () => ids.length && del(ids), '!': () => act('move', '6', ids), s: () => r && act('star', r.starred ? '0' : '1', [r.id]), x: () => r && pick(r, false, !S.sel.has(r.id)), U: () => act('unread', '', ids), I: () => act('read', '', ids),
+    v: () => ids.length && pickFolder(at, f => act('move', f, ids)), l: () => ids.length && pickLabel(at, r?.labels || [], (n, on) => act(on ? 'label' : 'unlabel', n, ids)), z: undo, g: () => { g = Date.now(); }, '?': () => openSettings('keys'),
+    r: () => readerKey('reply'), a: () => readerKey('all'), f: () => readerKey('forward') }[k];
+  if (run) { if (t?.closest?.('button,a') && k === 'Enter') return; e.preventDefault(); run(); }
+}
+document.addEventListener('keydown', key);
+
+// ---- live updates ----
+function live() {
+  const es = new EventSource('/api/events');
+  let lost = false;
+  es.onopen = () => { if (lost) { lost = false; mailChanged(); } };
+  es.onerror = () => { lost = true; };
+  es.onmessage = m => {
+    const { kind, data } = JSON.parse(m.data);
+    if (kind === 'mail') { mailChanged(); if (data?.new) toast(data.new === 1 ? 'New message.' : num(data.new) + ' new messages.'); }
+    else if (kind === 'folders' || kind === 'accounts') counts();
+    else if (kind === 'jobs') { S.boot.jobs = data; drawNav(); jobsChanged(data); if (data.some(j => j.state === 'running') && S.rows.length < 60) mailChanged(); }
+    else if (kind === 'notice') toast(data, null, null, 12000);
+    else if (kind === 'sent') toast('Message sent.');
+    else if (kind === 'sendfail') toast((data.retry ? 'Sending failed, will try again. ' : 'Not sent. ') + data.error, 'Open outbox', () => { location.hash = '#/f/4'; }, 15000);
+  };
+}
+
+load().then(() => { shell(); look(); drawNav(); measure(); route(); live(); }).catch(e => { if (e.message !== 'signed out') $('#app').replaceChildren(h('div.boot', {}, 'Mailroom could not start: ' + e.message)); });
