@@ -166,6 +166,7 @@ export function drawNav() {
   const job = b.jobs.find(j => j.state === 'running');
   if (job) el.nav.append(h('button.job', { type: 'button', onclick: () => openSettings('import') }, h('span', {}, 'Importing ' + job.name), h('progress', { max: job.total || 1, value: job.done }), h('small', {}, `${num(job.done)} of ${num(job.total)}`)));
   if (b.backup.on && b.backup.error) el.nav.append(h('button.job.bad', { type: 'button', onclick: () => openSettings('backup') }, h('span', {}, 'Backup failed'), h('small', {}, b.backup.error)));
+  if (b.away) el.nav.append(h('button.job', { type: 'button', onclick: () => openSettings('away') }, h('span', {}, 'Out-of-office reply is on'), h('small', {}, 'Change or turn off')));
   const syncing = b.accounts.some(a => a.syncing), bad = b.accounts.find(a => a.lastError);
   el.sync.classList.toggle('spin', syncing); el.sync.classList.toggle('bad', !!bad);
   el.sync.title = bad ? bad.email + ': ' + bad.lastError : syncing ? 'Checking for new mail' : 'Check for new mail';

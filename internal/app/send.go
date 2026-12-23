@@ -40,6 +40,8 @@ type Compose struct {
 	Cal    string `json:"cal,omitempty"`    // an invitation or an answer to one, as iCalendar
 	Method string `json:"method,omitempty"` // what kind it is
 
+	Away bool `json:"away,omitempty"` // an automatic answer
+
 	auto    bool
 	replyTo store.Person
 }
@@ -203,6 +205,10 @@ func (a *App) queue(c *Compose, at time.Time, replace int64) (int64, error) {
 		if c.replyTo.Email != "" {
 			extra["Reply-To"] = c.replyTo.Email
 		}
+	}
+	if c.Away {
+		extra["Auto-Submitted"] = "auto-replied"
+		extra["X-Auto-Response-Suppress"] = "All"
 	}
 	var eml bytes.Buffer
 	if c.Cal != "" {
@@ -381,9 +387,11 @@ func (a *App) sendDue() {
 			c := &Compose{}
 			json.Unmarshal([]byte(d), c)
 			for _, p := range c.To {
-				a.S.SeeContact(tx, p, true)
+				if !c.Away {
+					a.S.SeeContact(tx, p, true)
+				}
 			}
-			if c.ReplyTo != 0 {
+			if c.ReplyTo != 0 && !c.Away {
 				if c.Forward {
 					tx.Exec(`UPDATE messages SET forwarded=1 WHERE id=?`, c.ReplyTo)
 				} else {

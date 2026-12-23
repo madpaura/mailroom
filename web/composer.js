@@ -1,6 +1,7 @@
 // Writing mail: floating windows with a rich editor, autosaved drafts, undo send.
 import { BASE, TOO_BIG, h, icon, btn, api, size, toast, oops, menu, closeMenu, dialog, ask, sure, debounce } from './util.js';
 import { S } from './app.js';
+import { editTemplate } from './texts.js';
 import { pickTime, WAITS, soonIn } from './later.js';
 import { openSettings } from './settings.js';
 
@@ -146,6 +147,15 @@ function window_(c, focus) {
       else if (S.set.undo) toast('Sending…', 'Undo', () => api('unsend', { id: r.id }).then(resume).catch(oops), S.set.undo * 1000 - 300);
     } catch (e) { sent = false; w.classList.remove('sending'); oops(e); }
   };
+  // Templates: insert one where the cursor is, or keep what is written here as a new one.
+  const plain = t => h('div', {}, t).innerHTML;
+  const texts = e => {
+    const back = keep(), who = [...fields.to.list, ...fields.cc.list][0], first = (n => (n.includes(',') ? n.split(',')[1] : n).trim().split(/\s+/)[0])(who?.name && !who.name.includes('@') ? who.name : '');
+    const named = (s, n) => n ? s.replaceAll('{name}', () => n) : s.replace(/( |&nbsp;)?\{name\}/g, '');
+    const put = t => { back(); insert(named(t.html, plain(first))); if (t.subject && !subj.value.trim()) { subj.value = named(t.subject, first); head.textContent = subj.value; } touch(); };
+    const saveAs = () => { const own = doc().body.cloneNode(true); own.querySelectorAll('.mr-sig').forEach(x => x.remove()); own.querySelectorAll(':scope > blockquote').forEach(x => { if (/:\s*$/.test(x.previousElementSibling?.textContent)) x.previousElementSibling.remove(); x.remove(); }); while (own.lastElementChild && !own.lastElementChild.textContent.trim() && !own.lastElementChild.querySelector('img') && own.children.length > 1) own.lastElementChild.remove(); if (!own.textContent.trim() && !own.querySelector('img')) return toast('Write the text first.'); editTemplate({ name: '', subject: c.replyTo ? '' : subj.value, html: own.innerHTML }); };
+    menu(e.currentTarget, [...S.boot.templates.map(t => ({ text: t.name, icon: 'drafts', run: () => put(t) })), S.boot.templates.length > 0 && { sep: 1 }, { text: 'Save this text as template…', icon: 'plus', run: saveAs }, { text: 'Edit templates', icon: 'gear', run: () => openSettings('templates') }]);
+  };
   const wait = h('button.chip.on', { type: 'button', title: 'Remind me if nobody replies', onclick: e => later(e) }), drawWait = () => { const x = WAITS.find(x => x[0] === c.remind); wait.hidden = !x; wait.replaceChildren(icon('clock', 14), ' No reply in ' + x?.[1]); };
   const later = e => pickTime(e.currentTarget, 'Send later', send, { send: true, ok: 'Schedule', more: [{ sep: 1 }, { head: 1, text: 'Remind me if nobody replies in' }, ...WAITS.map(([s, n]) => ({ text: n, icon: 'bell', checked: c.remind === s, run: () => { c.remind = c.remind === s ? 0 : s; drawWait(); touch(); } }))] });
   drawWait();
@@ -153,7 +163,7 @@ function window_(c, focus) {
   const imp = btn('important', 'High importance', () => { c.important = !c.important; imp.classList.toggle('on', c.important); touch(); }); imp.classList.toggle('on', !!c.important);
   w.append(h('header', { ondblclick: () => max.click(), onclick: e => { if (w.classList.contains('mini') && !e.target.closest('button')) me.min(false); } }, head, state, btn('min', 'Minimise', () => me.min(!w.classList.contains('mini'))), max, btn('x', 'Save and close', close)),
     S.boot.accounts.length > 1 && h('div.cf', {}, h('span.cl', {}, 'From'), from) || '', to, cc, bcc, subj, frame, files, tools,
-    h('footer', {}, h('button.btn.primary', { type: 'button', title: 'Send (Ctrl+Enter)', onclick: () => send() }, 'Send'), h('button.btn.primary.caret', { type: 'button', title: 'Send later and reminders', 'aria-label': 'Send later and reminders', onclick: later }, icon('down', 16)), wait, btn('clip', 'Attach files', () => file.click()), btn('image', 'Insert picture', () => pic.click()), btn('link', 'Insert link (Ctrl+K)', link), imp, h('span.grow'), btn('trash', 'Discard draft', discard)), file, pic);
+    h('footer', {}, h('button.btn.primary', { type: 'button', title: 'Send (Ctrl+Enter)', onclick: () => send() }, 'Send'), h('button.btn.primary.caret', { type: 'button', title: 'Send later and reminders', 'aria-label': 'Send later and reminders', onclick: later }, icon('down', 16)), wait, btn('clip', 'Attach files', () => file.click()), btn('image', 'Insert picture', () => pic.click()), btn('link', 'Insert link (Ctrl+K)', link), btn('drafts', 'Templates', texts), imp, h('span.grow'), btn('trash', 'Discard draft', discard)), file, pic);
   const keys = e => {
     const m = e.ctrlKey || e.metaKey; e.stopPropagation();
     if (m && e.key === 'Enter') { e.preventDefault(); send(); } else if (m && e.key.toLowerCase() === 'k') { e.preventDefault(); link(); } else if (m && e.key.toLowerCase() === 's') { e.preventDefault(); dirty = true; saveNow(); } else if (e.key === 'Escape') close();

@@ -54,7 +54,8 @@ type App struct {
 	export   *Export
 	bak      backupRun
 	pushMu   sync.Mutex
-	agenda   []alarm // reminders until agendaTo; nil when it has to be worked out
+	tmpl     sync.Mutex // guards the list of templates
+	agenda   []alarm    // reminders until agendaTo; nil when it has to be worked out
 	agendaTo int64
 	unread   int // messages whose attachments still have to be read
 	kickOut  chan struct{}

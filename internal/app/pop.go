@@ -343,6 +343,7 @@ func (a *App) receive(ac *Account, uid string, raw []byte, rules []*Rule, first 
 	}
 	if !first {
 		a.calendarMail(in)
+		a.awayReply(ac, in, m)
 	}
 	return in, nil
 }

@@ -128,6 +128,9 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/invite", s.answer)
 	h("GET /api/tasks", s.tasks)
 	h("POST /api/task", s.saveTask)
+	h("GET /api/away", s.away)
+	h("POST /api/away", s.setAway)
+	h("POST /api/template", s.template)
 	h("GET /api/alerts", s.alerts)
 	h("POST /api/alerts", s.setAlerts)
 	h("GET /api/upload", s.uploadState)
@@ -366,7 +369,7 @@ func (s *Server) boot(w http.ResponseWriter, r *http.Request) (any, error) {
 	if set == "" {
 		set = "{}"
 	}
-	return map[string]any{"folders": fs, "labels": labels, "accounts": acc, "rules": s.A.Rules(), "jobs": s.A.Jobs(), "exports": s.A.Exports(), "backup": s.A.Backup(), "filesLeft": s.A.FilesLeft(), "tasksDue": s.A.TasksDue(),
+	return map[string]any{"folders": fs, "labels": labels, "accounts": acc, "rules": s.A.Rules(), "jobs": s.A.Jobs(), "exports": s.A.Exports(), "backup": s.A.Backup(), "filesLeft": s.A.FilesLeft(), "tasksDue": s.A.TasksDue(), "away": s.A.AwayNow(), "templates": s.A.Templates(),
 		"settings": json.RawMessage(set), "version": s.Version, "password": s.S.Setting("password") != ""}, nil
 }
 

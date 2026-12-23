@@ -1,9 +1,10 @@
 // Settings: look and feel, accounts, rules, Outlook import, labels.
 import { h, icon, btn, $, api, num, size, whenLong, toast, oops, dialog, sure, ask, fill, add as put } from './util.js';
 import { alerts } from './alerts.js';
+import { templates, away } from './texts.js';
 import { S, saveSettings, refresh, measure, folderPath, folder, KEYS, look, backdrop, exportMail, PICTURES, BLENDS } from './app.js';
 
-const TABS = [['general', 'General', 'gear'], ['looks', 'Appearance', 'image'], ['accounts', 'Accounts', 'user'], ['rules', 'Rules', 'rule'], ['alerts', 'Alerts and app', 'bell'], ['import', 'Import and export', 'upload'], ['backup', 'Backups', 'archive'], ['labels', 'Labels', 'label'], ['keys', 'Shortcuts', 'key']];
+const TABS = [['general', 'General', 'gear'], ['looks', 'Appearance', 'image'], ['accounts', 'Accounts', 'user'], ['rules', 'Rules', 'rule'], ['templates', 'Templates', 'drafts'], ['away', 'Out of office', 'moon'], ['alerts', 'Alerts and app', 'bell'], ['import', 'Import and export', 'upload'], ['backup', 'Backups', 'archive'], ['labels', 'Labels', 'label'], ['keys', 'Shortcuts', 'key']];
 let box, tab;
 export function openSettings(which = 'general', arg) {
   if (box?.open) { tab(which, arg); return; }
@@ -16,7 +17,7 @@ const again = () => tab(box.querySelector('.sbody').dataset.tab);
 const opt = (label, hint, ctl) => h('div.opt', {}, h('div.grow', {}, h('b', {}, label), hint && h('p', {}, hint)), ctl);
 const pick = (v, items, on) => h('select', { onchange: e => on(e.target.value) }, items.map(([k, t]) => h('option', { value: k, selected: String(v) === String(k) }, t)));
 const tick = (v, on) => h('label.sw', {}, h('input', { type: 'checkbox', checked: v, onchange: e => on(e.target.checked) }), h('span'));
-const VIEW = { general, looks, accounts, rules, alerts, import: importer, backup, labels, keys };
+const VIEW = { general, looks, accounts, rules, templates, away, alerts, import: importer, backup, labels, keys };
 
 export { opt, pick, tick, again };
 

@@ -290,3 +290,10 @@ dialog>header{display:flex;align-items:center;padding:12px 12px 12px 22px;border
 .guests .chips:focus-within { outline: 2px solid var(--acc); outline-offset: 1px; }
 .tc .ev i, .tc .ev span, .tc .ev small { flex: none; }
 .tc .ev.short span { flex: 0 1 auto; }
+.richbox { min-height: 150px; max-height: 340px; overflow: auto; background: #fff; color: #1b1f24; font: 11pt/1.4 Calibri, Carlito, Arial, sans-serif; }
+.richbox img { max-width: 100%; }
+.oneline { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item > .grow:has(.oneline) { overflow: hidden; }
+.after { margin-top: 16px; }
+.awayf { margin-top: 14px; }
+.awayf .fld > input[type=date] { flex: none; width: 170px; }
