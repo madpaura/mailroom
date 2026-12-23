@@ -34,6 +34,8 @@ type Compose struct {
 	Important bool           `json:"important"`
 	ReplyTo   int64          `json:"replyTo"` // the message being answered
 	Forward   bool           `json:"forward"`
+	Later     bool           `json:"later,omitempty"`  // sent at a time the user picked
+	Remind    int64          `json:"remind,omitempty"` // seconds to wait for a reply before asking
 
 	auto    bool
 	replyTo store.Person
@@ -67,7 +69,7 @@ func (a *App) build(c *Compose) (*mimex.Mail, *Account, []store.File, error) {
 		return nil, nil, nil, errors.New("choose an account to send from")
 	}
 	name := ac.Name
-	m := &mimex.Mail{Subject: strings.TrimSpace(c.Subject), From: store.Person{Name: name, Email: ac.Email}, Date: time.Now(),
+	m := &mimex.Mail{Subject: strings.TrimSpace(c.Subject), From: store.Person{Name: name, Email: ac.Email}, Date: a.Now(),
 		MessageID: mimex.NewMessageID(ac.Email), Importance: 1}
 	if c.Important {
 		m.Importance = 2
@@ -166,6 +168,24 @@ func (a *App) build(c *Compose) (*mimex.Mail, *Account, []store.File, error) {
 
 // Send queues a message. It leaves after the delay, during which it can be undone.
 func (a *App) Send(c *Compose, delay time.Duration) (int64, error) {
+	c.Later = false
+	return a.queue(c, a.Now().Add(delay), 0)
+}
+
+// SendLater queues a message for a moment in the future.
+func (a *App) SendLater(c *Compose, at time.Time) (int64, error) {
+	if at.Before(a.Now()) {
+		return 0, errors.New("that time has already passed")
+	}
+	if at.After(a.Now().AddDate(5, 0, 0)) {
+		return 0, errors.New("choose a time within the next five years")
+	}
+	c.Later = true
+	return a.queue(c, at, 0)
+}
+
+// queue puts a message into the outbox, in place of an earlier one if given.
+func (a *App) queue(c *Compose, at time.Time, replace int64) (int64, error) {
 	if len(c.To) == 0 {
 		return 0, errors.New("add at least one recipient")
 	}
@@ -198,6 +218,15 @@ func (a *App) Send(c *Compose, delay time.Duration) (int64, error) {
 	rj, _ := json.Marshal(rcpt)
 	dj, _ := json.Marshal(c)
 	err = a.S.Tx(func(tx *sql.Tx) error {
+		if replace != 0 { // gone if the user has just taken it back
+			var x int
+			if tx.QueryRow(`SELECT 1 FROM outbox WHERE msg=? AND send_at>=0`, replace).Scan(&x) != nil {
+				return errTooLate
+			}
+			if err := a.S.Delete(tx, []int64{replace}); err != nil {
+				return err
+			}
+		}
 		if err := a.S.Insert(tx, in); err != nil {
 			return err
 		}
@@ -209,7 +238,7 @@ func (a *App) Send(c *Compose, delay time.Duration) (int64, error) {
 				}
 			}
 		}
-		_, err := tx.Exec(`INSERT INTO outbox(msg,send_at,eml,rcpt,account,draft) VALUES(?,?,?,?,?,?)`, in.ID, time.Now().Add(delay).Unix(), sha, string(rj), ac.ID, string(dj))
+		_, err := tx.Exec(`INSERT INTO outbox(msg,send_at,eml,rcpt,account,draft) VALUES(?,?,?,?,?,?)`, in.ID, at.Unix(), sha, string(rj), ac.ID, string(dj))
 		return err
 	})
 	if err != nil {
@@ -238,7 +267,7 @@ func (a *App) Unsend(id int64) (*Compose, error) {
 		var at int64
 		tx.QueryRow(`SELECT send_at FROM outbox WHERE msg=?`, id).Scan(&at)
 		if at < 0 {
-			return errors.New("too late, the message is being sent right now")
+			return errTooLate
 		}
 		json.Unmarshal([]byte(d), c)
 		c.Draft = 0
@@ -294,6 +323,16 @@ func (a *App) sendDue() {
 	}
 	rs.Close()
 	for _, j := range jobs {
+		if id, err := a.rewrite(j.id); err != nil {
+			if err != errTooLate {
+				a.S.Exec(`UPDATE outbox SET send_at=?,error=? WHERE msg=?`, giveUp, err.Error(), j.id)
+				a.Event("sendfail", map[string]any{"id": j.id, "error": err.Error(), "retry": false})
+				a.Event("mail", nil)
+			}
+			continue
+		} else if id != j.id {
+			continue // the new one is due at once and wakes this loop
+		}
 		claimed := false
 		a.S.Tx(func(tx *sql.Tx) error {
 			r, err := tx.Exec(`UPDATE outbox SET send_at=-1 WHERE msg=? AND send_at>=0`, j.id)
@@ -341,6 +380,11 @@ func (a *App) sendDue() {
 					tx.Exec(`UPDATE messages SET forwarded=1 WHERE id=?`, c.ReplyTo)
 				} else {
 					tx.Exec(`UPDATE messages SET replied=1 WHERE id=?`, c.ReplyTo)
+				}
+			}
+			if c.Remind > 0 {
+				if err := Remind(tx, j.id, a.Now().Unix()+c.Remind); err != nil {
+					return err
 				}
 			}
 			_, err := tx.Exec(`DELETE FROM outbox WHERE msg=?`, j.id)

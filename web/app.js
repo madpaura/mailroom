@@ -1,8 +1,9 @@
 // The shell: navigation, message list, search, shortcuts and live updates.
-import { h, icon, btn, $, api, when, num, avatar, toast, oops, menu, closeMenu, dialog, ask, sure, debounce, mark, fill } from './util.js';
+import { h, icon, btn, $, api, when, whenLong, num, avatar, toast, oops, menu, closeMenu, dialog, ask, sure, debounce, mark, fill } from './util.js';
 import { showConv, clearReader, forget, prefetch, readerKey, refreshConv } from './reader.js';
 import { compose, composeFrom, composeWith } from './composer.js';
 import { start as startAlerts, showNote, badge } from './alerts.js';
+import { pickTime, soon, soonIn } from './later.js';
 import { openSettings, jobsChanged, backupChanged, filesChanged } from './settings.js';
 
 export const S = { boot: null, view: '1', filter: '', q: '', rows: [], next: 0, terms: [], sel: new Set(), all: false, cur: 0, open: 0, focus: -1, set: {} };
@@ -15,7 +16,7 @@ export function backdrop(v) {
   return kind === 'pic' && PICTURES[name] ? `url("bg/${name}.webp")` : kind === 'own' ? `url("api/background?v=${encodeURIComponent(name)}")` : kind === 'blend' && BLENDS[name] || (/^#[0-9a-f]{6}$/i.test(kind) ? `linear-gradient(${kind},${kind})` : '');
 }
 const VIRTUAL = { starred: ['Starred', 'star'], unread: ['Unread', 'mail'], all: ['All mail', 'all'] };
-const KIND = { inbox: 'inbox', sent: 'send', drafts: 'drafts', outbox: 'outbox', archive: 'archive', spam: 'spam', trash: 'trash' };
+const KIND = { inbox: 'inbox', sent: 'send', drafts: 'drafts', outbox: 'outbox', archive: 'archive', spam: 'spam', trash: 'trash', snoozed: 'clock' };
 const wide = matchMedia('(min-width: 1000px)');
 const split = () => S.set.pane !== 'off' && wide.matches;
 export const folder = id => S.boot.folders.find(f => f.id == id);
@@ -137,11 +138,11 @@ export function drawNav() {
   };
   const item = (f, d) => {
     const ks = kids[f.id] || [], shut = off.has(f.id);
-    const n = f.kind === 'drafts' || f.kind === 'outbox' ? f.total : f.kind === 'trash' || f.kind === 'sent' ? 0 : f.unread;
+    const n = f.kind === 'drafts' || f.kind === 'outbox' || f.kind === 'snoozed' ? f.total : f.kind === 'trash' || f.kind === 'sent' ? 0 : f.unread;
     const a = drop(h('a.nv', { href: '#/f/' + f.id, 'data-v': String(f.id), style: { '--d': d }, title: f.name + ' · ' + num(f.total) + ' messages', oncontextmenu: e => { e.preventDefault(); folderMenu({ x: e.clientX, y: e.clientY }, f); } },
       ks.length ? h('button.tw' + (shut ? '' : '.open'), { type: 'button', 'aria-label': (shut ? 'Expand ' : 'Collapse ') + f.name, onclick: e => { e.preventDefault(); e.stopPropagation(); shut ? off.delete(f.id) : off.add(f.id); saveSettings({ closed: [...off] }); drawNav(); } }, icon('right', 14)) : h('span.tw'),
       icon(KIND[f.kind] || 'folder'), h('span.grow', {}, f.name), n > 0 && h('b', {}, num(n)), btn('more', 'Options for ' + f.name, e => { e.preventDefault(); e.stopPropagation(); folderMenu(e.currentTarget, f); })), f.id);
-    if (n > 0 && f.kind !== 'drafts') a.classList.add('has');
+    if (n > 0 && f.kind !== 'drafts' && f.kind !== 'snoozed') a.classList.add('has');
     return [a, shut ? [] : ks.map(k => item(k, d + 1))];
   };
   const by = k => b.folders.find(f => f.kind === k);
@@ -150,7 +151,7 @@ export function drawNav() {
   const top = el.nav.scrollTop;
   fill(el.nav, 
     h('button.new', { type: 'button', onclick: () => compose() }, icon('pen'), h('span', {}, 'Compose')),
-    ...[item(by('inbox'), 0), virt('starred'), virt('unread'), item(by('drafts'), 0), item(by('sent'), 0), by('outbox').total ? item(by('outbox'), 0) : [], item(by('archive'), 0), virt('all'), item(by('spam'), 0), item(by('trash'), 0)].flat(9),
+    ...[item(by('inbox'), 0), virt('starred'), by('snoozed').total ? item(by('snoozed'), 0) : [], virt('unread'), item(by('drafts'), 0), item(by('sent'), 0), by('outbox').total ? item(by('outbox'), 0) : [], item(by('archive'), 0), virt('all'), item(by('spam'), 0), item(by('trash'), 0)].flat(9),
     h('div.nh', {}, h('span.grow', {}, 'Folders'), btn('plus', 'New folder', () => newFolder(0))),
     ...custom.map(f => item(f, 0)).flat(9), !custom.length && h('p.nn', {}, 'Create folders to organize your mail.'),
     h('div.nh', {}, h('span.grow', {}, 'Labels'), btn('plus', 'New label', () => openSettings('labels'))),
@@ -189,7 +190,7 @@ async function empty(f) {
 }
 export function folderPath(f) { const p = [f.name]; while (f.parent && (f = folder(f.parent))) p.unshift(f.name); return p.join(' / '); }
 export function pickFolder(at, run, root) {
-  menu(at, [root && { text: '(top level)', icon: 'folder', run: () => run('0') }, ...S.boot.folders.filter(f => f.kind !== 'outbox').map(f => ({ text: folderPath(f), icon: KIND[f.kind] || 'folder', run: () => run(String(f.id)) })),
+  menu(at, [root && { text: '(top level)', icon: 'folder', run: () => run('0') }, ...S.boot.folders.filter(f => f.kind !== 'outbox' && f.kind !== 'snoozed').map(f => ({ text: folderPath(f), icon: KIND[f.kind] || 'folder', run: () => run(String(f.id)) })),
     !root && { text: 'New folder…', icon: 'plus', run: async () => { const id = await newFolder(0); if (id) run(String(id)); } }], { find: 'Move to folder' });
 }
 export function pickLabel(at, has, run) {
@@ -210,7 +211,7 @@ async function fetchList(keep) {
     const r = await api(query(0));
     if (id !== req) return;
     if (keep && S.rows.length > r.rows.length && r.next) {
-      const ids = new Set(r.rows.map(x => x.conv)), last = r.rows.at(-1).id;
+      const ids = new Set(r.rows.map(x => x.conv)), last = r.next;
       S.rows = [...r.rows, ...S.rows.filter(x => x.id < last && !ids.has(x.conv))];
     } else { S.rows = r.rows; S.next = r.next; }
     S.terms = r.terms || []; S.ms = r.ms;
@@ -276,14 +277,14 @@ function row(r) {
     h('label.ck', { onclick: e => e.stopPropagation() }, h('input', { type: 'checkbox', checked: S.sel.has(r.id), 'aria-label': 'Select ' + r.subject, onclick: e => { pick(r, e.shiftKey, e.target.checked); } })),
     h('button.st' + (r.starred ? '.on' : ''), { type: 'button', 'aria-label': r.starred ? 'Remove star' : 'Add star', onclick: stop(() => act('star', r.starred ? '0' : '1', [r.id])) }, icon('star', 18)),
     h('span.who', {}, ...mark(who, S.terms), r.count > 1 && h('i', {}, ' ' + r.count)),
-    h('span.txt', {}, r.error && h('span.err', {}, 'Not sent'), r.importance === 2 && h('span.imp', { title: 'High importance' }, '!'),
+    h('span.txt', {}, waiting(r), r.error && h('span.err', {}, 'Not sent'), r.importance === 2 && h('span.imp', { title: 'High importance' }, '!'),
       labels.map(l => h('span.lb', { style: { '--c': l.color } }, l.name)),
       S.q && r.folder !== 1 && folder(r.folder) && h('span.fo', {}, folder(r.folder).name),
       r.inFile && h('span.fo.inf', { title: 'Found in ' + r.inFile }, icon('clip', 13), r.inFile),
       h('span.sub', {}, ...mark(r.subject || '(no subject)', S.terms)), h('span.sn', {}, ...mark(r.error || r.snippet, S.terms))),
     h('span.mk', {}, r.replied && icon('reply', 15), r.forwarded && icon('forward', 15), r.files > 0 && icon('clip', 16)),
-    h('time', {}, when(r.date)),
-    h('span.quickbar', {}, btn('archive', 'Archive', stop(() => act('move', '5', [r.id]))), btn('trash', 'Delete', stop(() => del([r.id]))), btn(r.unread ? 'mailopen' : 'mail', r.unread ? 'Mark as read' : 'Mark as unread', stop(() => act(r.unread ? 'read' : 'unread', '', [r.id])))));
+    h('time', { title: r.pin ? 'Written ' + whenLong(r.date) : null }, when(r.pin ? r.at : r.date)),
+    h('span.quickbar', {}, btn('archive', 'Archive', stop(() => act('move', '5', [r.id]))), CANSNOOZE(r) && btn('clock', r.folder === 8 ? 'Change the time (b)' : 'Snooze (b)', stop(e => snoozeMenu(e.currentTarget || e.target.closest('button'), [r.id], r))), btn('trash', 'Delete', stop(() => del([r.id]))), btn(r.unread ? 'mailopen' : 'mail', r.unread ? 'Mark as read' : 'Mark as unread', stop(() => act(r.unread ? 'read' : 'unread', '', [r.id])))));
   e.addEventListener('click', ev => {
     if (ev.ctrlKey || ev.metaKey) return pick(r, false, !S.sel.has(r.id));
     if (ev.shiftKey) { getSelection()?.removeAllRanges(); return pick(r, true, true); }
@@ -308,6 +309,22 @@ function pick(r, range, on) {
   else on ? S.sel.add(r.id) : S.sel.delete(r.id);
   anchor = i; S.focus = i; drawBar(); paint(true);
 }
+// waiting tells why a message is where it is, or when something will happen to it.
+function waiting(r) {
+  if (r.pin === 'noreply') return h('span.fo.wait', {}, icon('clock', 13), 'No reply yet');
+  if (r.pin) return h('span.fo.wait', {}, icon('clock', 13), 'Snoozed');
+  if (!r.at) return null;
+  const d = new Date(r.at * 1000);
+  return h('span.fo.wait', {}, icon('clock', 13), r.folder === 4 ? 'Goes out ' + soonIn(d) : r.folder === 3 ? 'Reminder ' + soonIn(d) : soon(d));
+}
+const CANSNOOZE = r => ![2, 3, 4].includes(r.folder) || r.pin === 'noreply';
+export function snoozeMenu(at, ids, r) {
+  if (r?.pin === 'noreply') return pickTime(at, 'Remind me again', t => remind(ids[0], t), { ok: 'Remind me', more: [{ text: 'Stop waiting for a reply', icon: 'x', run: () => remind(ids[0], 0) }] });
+  pickTime(at, 'Snooze until', t => act('snooze', String(t), ids), { first: [r?.folder === 8 && { text: 'Bring back now', icon: 'inbox', run: () => act('unsnooze', '', ids) }] });
+}
+export async function remind(id, at) {
+  try { await api('act', { ids: [id], do: 'remind', value: String(at) }); toast(at ? 'You will hear about it if nobody replies by ' + soonIn(new Date(at * 1000)) + '.' : 'No longer waiting for a reply.'); refresh(true); } catch (e) { oops(e); }
+}
 function rowMenu(at, r) {
   const ids = S.sel.has(r.id) ? [...S.sel] : [r.id], one = ids.length === 1;
   menu(at, [
@@ -315,7 +332,7 @@ function rowMenu(at, r) {
     one && { sep: 1 },
     { text: r.unread ? 'Mark as read' : 'Mark as unread', icon: r.unread ? 'mailopen' : 'mail', run: () => act(r.unread ? 'read' : 'unread', '', ids) },
     { text: 'Move to…', icon: 'folder', run: () => pickFolder(at, f => act('move', f, ids)) }, { text: 'Label as…', icon: 'label', run: () => pickLabel(at, r.labels || [], (n, on) => act(on ? 'label' : 'unlabel', n, ids)) },
-    { text: 'Archive', icon: 'archive', run: () => act('move', '5', ids) }, { text: 'Delete', icon: 'trash', run: () => del(ids) }, { text: 'Export to PST', icon: 'dl', run: () => exportMail(chosen(ids)) }, { sep: 1 },
+    { text: 'Archive', icon: 'archive', run: () => act('move', '5', ids) }, CANSNOOZE(r) && { text: r.pin === 'noreply' ? 'Reply reminder…' : 'Snooze…', icon: 'clock', run: () => snoozeMenu(at, ids, r) }, { text: 'Delete', icon: 'trash', run: () => del(ids) }, { text: 'Export to PST', icon: 'dl', run: () => exportMail(chosen(ids)) }, { sep: 1 },
     one && r.fromEmail && { text: 'Find mail from ' + (r.fromName || r.fromEmail), icon: 'search', run: () => { el.q.value = 'from:' + r.fromEmail + ' '; runSearch(); } },
     one && r.fromEmail && { text: 'Create a rule from this…', icon: 'rule', run: () => openSettings('rules', { from: r.fromEmail, name: r.fromName }) },
   ]);
@@ -330,7 +347,7 @@ function drawBar() {
   el.bar.replaceChildren(...[h('label.ck', {}, box), ...(some ? [
     h('span.cnt', {}, S.all ? 'All selected' : num(n) + ' selected'),
     btn('archive', 'Archive', () => act('move', '5', ids())), btn('trash', S.view === '7' ? 'Delete for good' : 'Delete', () => del(ids())), btn('spam', S.view === '6' ? 'Not spam' : 'Report spam', () => act('move', S.view === '6' ? '1' : '6', ids())),
-    btn(unread ? 'mailopen' : 'mail', unread ? 'Mark as read' : 'Mark as unread', () => act(unread ? 'read' : 'unread', '', ids())), btn('folder', 'Move to', e => pickFolder(e.currentTarget, v => act('move', v, ids()))), btn('label', 'Label', e => pickLabel(e.currentTarget, has, (l, on) => act(on ? 'label' : 'unlabel', l, ids()))), btn('dl', 'Export to PST', () => exportMail(chosen(ids()))),
+    btn(unread ? 'mailopen' : 'mail', unread ? 'Mark as read' : 'Mark as unread', () => act(unread ? 'read' : 'unread', '', ids())), sel.some(CANSNOOZE) && btn('clock', 'Snooze (b)', e => snoozeMenu(e.currentTarget, ids(), sel[0])), btn('folder', 'Move to', e => pickFolder(e.currentTarget, v => act('move', v, ids()))), btn('label', 'Label', e => pickLabel(e.currentTarget, has, (l, on) => act(on ? 'label' : 'unlabel', l, ids()))), btn('dl', 'Export to PST', () => exportMail(chosen(ids()))),
   ] : [h('h1', {}, title()), h('span.cnt' + (S.q ? '' : '.tot'), {}, S.q ? (S.ms != null ? `${S.rows.length}${S.next ? '+' : ''} found in ${S.ms < 10 ? S.ms.toFixed(1) : Math.round(S.ms)} ms${S.boot.filesLeft > 20 ? ' · attachments still being read' : ''}` : '') : total), h('span.grow'), S.q && h('button.chip.mkrule', { type: 'button', title: 'Do this automatically with new mail like this', onclick: () => ruleFrom(S.q) }, icon('rule', 16), 'Create rule'),
     S.q && S.rows.length > 0 && btn('dl', 'Export everything found to PST', () => exportMail({ all: true, q: S.q })),
     (S.view === '7' || S.view === '6') && !S.q && f.total > 0 && h('button.link', { type: 'button', onclick: () => empty(f) }, 'Empty ' + f.name),
@@ -352,12 +369,12 @@ export async function act(what, value, ids, quiet) {
   const all = S.all && ids.length === S.sel.size, set = new Set(ids);
   if (all && !await sure('Apply to everything?', 'This changes every message in ' + title() + ', including those not loaded yet.', 'Apply')) return;
   // Show the result at once; the server catches up behind.
-  const gone = (what === 'move' && value !== S.view && LEAVES(value)) || what === 'delete';
+  const gone = (what === 'move' && value !== S.view && LEAVES(value)) || what === 'delete' || (what === 'snooze' && S.view !== '8' && LEAVES('8')) || (what === 'unsnooze' && S.view === '8');
   const at = S.rows.findIndex(r => set.has(r.id));
   const openGone = gone && S.rows.some(r => set.has(r.id) && r.conv === S.open);
   for (const r of S.rows) if (set.has(r.id)) {
     if (what === 'read') r.unread = false; if (what === 'unread') r.unread = true; if (what === 'star') r.starred = value === '1';
-    if (what === 'move' && !gone) r.folder = +value;
+    if (what === 'move' && !gone) r.folder = +value; if (what === 'snooze') { r.at = +value; if (!gone) r.folder = 8; }
     if (what === 'label' || what === 'unlabel') { const l = S.boot.labels.find(l => l.name === value); if (l) r.labels = what === 'label' ? [...new Set([...(r.labels || []), l.id])] : (r.labels || []).filter(x => x !== l.id); }
     forget(r.conv);
   }
@@ -369,9 +386,10 @@ export async function act(what, value, ids, quiet) {
     if (what === 'label') await refresh(); else counts();
     if (all) fetchList();
     lastUndo = r.undo?.length ? r.undo : null;
-    if (!quiet && (gone || what === 'move' || all)) {
+    if (!quiet && (gone || what === 'move' || what === 'snooze' || all)) {
       const f = what === 'move' && folder(value), k = ids.length === 1 ? 'Conversation' : num(all ? r.count : ids.length) + ' conversations';
-      toast(what === 'delete' ? k + ' deleted for good.' : f ? `${k} moved to ${f.name}.` : num(r.count) + ' messages updated.', lastUndo && 'Undo', undo);
+      if (what === 'snooze' && !r.count) { toast('Only received mail can be snoozed.'); return fetchList(true); }
+      toast(what === 'delete' ? k + ' deleted for good.' : what === 'snooze' ? `${k} snoozed until ${soonIn(new Date(value * 1000))}.` : what === 'unsnooze' ? k + ' moved back.' : f ? `${k} moved to ${f.name}.` : num(r.count) + ' messages updated.', lastUndo && 'Undo', undo);
     }
   } catch (e) { oops(e); fetchList(true); }
 }
@@ -508,7 +526,7 @@ function route() {
 addEventListener('hashchange', route);
 
 // ---- keyboard ----
-export const KEYS = [['c', 'Compose'], ['/', 'Search'], ['j or ↓', 'Next conversation'], ['k or ↑', 'Previous conversation'], ['Enter or o', 'Open'], ['u or Esc', 'Back to list'], ['r', 'Reply'], ['a', 'Reply all'], ['f', 'Forward'], ['e', 'Archive'], ['# or Delete', 'Delete'], ['!', 'Report spam'], ['s', 'Star'], ['x', 'Select'], ['Shift+U', 'Mark as unread'], ['Shift+I', 'Mark as read'], ['v', 'Move to folder'], ['l', 'Label'], ['z', 'Undo'], ['g then i, s, d, t, a', 'Inbox, starred, drafts, sent, all mail'], ['Ctrl+Enter', 'Send'], ['?', 'Show shortcuts']];
+export const KEYS = [['c', 'Compose'], ['/', 'Search'], ['j or ↓', 'Next conversation'], ['k or ↑', 'Previous conversation'], ['Enter or o', 'Open'], ['u or Esc', 'Back to list'], ['r', 'Reply'], ['a', 'Reply all'], ['f', 'Forward'], ['e', 'Archive'], ['b', 'Snooze'], ['# or Delete', 'Delete'], ['!', 'Report spam'], ['s', 'Star'], ['x', 'Select'], ['Shift+U', 'Mark as unread'], ['Shift+I', 'Mark as read'], ['v', 'Move to folder'], ['l', 'Label'], ['z', 'Undo'], ['g then i, s, d, t, a', 'Inbox, starred, drafts, sent, all mail'], ['Ctrl+Enter', 'Send'], ['?', 'Show shortcuts']];
 let g = 0;
 export function key(e) {
   if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
@@ -518,7 +536,7 @@ export function key(e) {
   if (Date.now() - g < 900) { g = 0; const to = { i: 'f/1', s: 'starred', d: 'f/2', t: 'f/3', a: 'all' }[k]; if (to) { location.hash = '#/' + to; e.preventDefault(); } return; }
   const run = { c: () => compose(), '/': () => { el.q.focus(); el.q.select(); }, j: () => step(1), k: () => step(-1), ArrowDown: () => step(1), ArrowUp: () => step(-1), Enter: () => r && open(r), o: () => r && open(r), u: () => closeConv(), Escape: () => S.sel.size ? (S.sel.clear(), drawBar(), paint(true)) : closeConv(),
     e: () => act('move', '5', ids), '#': () => ids.length && del(ids), Delete: () => ids.length && del(ids), '!': () => act('move', '6', ids), s: () => r && act('star', r.starred ? '0' : '1', [r.id]), x: () => r && pick(r, false, !S.sel.has(r.id)), U: () => act('unread', '', ids), I: () => act('read', '', ids),
-    v: () => ids.length && pickFolder(at, f => act('move', f, ids)), l: () => ids.length && pickLabel(at, r?.labels || [], (n, on) => act(on ? 'label' : 'unlabel', n, ids)), z: undo, g: () => { g = Date.now(); }, '?': () => openSettings('keys'),
+    b: () => ids.length && r && CANSNOOZE(r) && snoozeMenu(at, ids, r), v: () => ids.length && pickFolder(at, f => act('move', f, ids)), l: () => ids.length && pickLabel(at, r?.labels || [], (n, on) => act(on ? 'label' : 'unlabel', n, ids)), z: undo, g: () => { g = Date.now(); }, '?': () => openSettings('keys'),
     r: () => readerKey('reply'), a: () => readerKey('all'), f: () => readerKey('forward') }[k];
   if (run) { if (t?.closest?.('button,a') && k === 'Enter') return; e.preventDefault(); run(); }
 }

@@ -67,6 +67,13 @@ CREATE TABLE IF NOT EXISTS filequeue(msg INTEGER PRIMARY KEY);
 CREATE TRIGGER IF NOT EXISTS a_queue AFTER INSERT ON attachments WHEN new.inline=0 BEGIN
   INSERT OR IGNORE INTO filequeue VALUES(new.msg); END;
 CREATE TABLE IF NOT EXISTS devices(id INTEGER PRIMARY KEY, endpoint TEXT NOT NULL UNIQUE, name TEXT NOT NULL, config TEXT NOT NULL, added INTEGER NOT NULL, error TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS snoozed(msg INTEGER PRIMARY KEY, until INTEGER NOT NULL, folder INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS pinned(msg INTEGER PRIMARY KEY, folder INTEGER NOT NULL, at INTEGER NOT NULL, why TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS followup(msg INTEGER PRIMARY KEY, at INTEGER NOT NULL);
+CREATE TRIGGER IF NOT EXISTS m_moved AFTER UPDATE OF folder ON messages WHEN old.folder<>new.folder BEGIN
+  DELETE FROM snoozed WHERE msg=new.id; DELETE FROM pinned WHERE msg=new.id; END;
+CREATE TRIGGER IF NOT EXISTS m_gone AFTER DELETE ON messages BEGIN
+  DELETE FROM snoozed WHERE msg=old.id; DELETE FROM pinned WHERE msg=old.id; DELETE FROM followup WHERE msg=old.id; END;
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, expires INTEGER NOT NULL) WITHOUT ROWID;
 CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(subject, sender, people, body, files,
   content='', contentless_delete=1, tokenize="unicode61 remove_diacritics 2", prefix='2 3 4');
@@ -89,6 +96,7 @@ const (
 	Archive
 	Spam
 	Trash
+	Snoozed
 	firstCustom = 100
 )
 
@@ -96,7 +104,7 @@ var builtin = []struct {
 	id         int64
 	name, kind string
 }{{Inbox, "Inbox", "inbox"}, {Drafts, "Drafts", "drafts"}, {Sent, "Sent", "sent"}, {Outbox, "Outbox", "outbox"},
-	{Archive, "Archive", "archive"}, {Spam, "Spam", "spam"}, {Trash, "Trash", "trash"}}
+	{Archive, "Archive", "archive"}, {Spam, "Spam", "spam"}, {Trash, "Trash", "trash"}, {Snoozed, "Snoozed", "snoozed"}}
 
 type Store struct {
 	Dir string
@@ -130,6 +138,8 @@ func Open(dir string) (*Store, error) {
 		if _, err := w.Exec(`INSERT OR IGNORE INTO folders(id,name,kind) VALUES(?,?,?)`, b.id, b.name, b.kind); err != nil {
 			return nil, err
 		}
+		// When the user has a folder of that name already, ours needs another one.
+		w.Exec(`INSERT OR IGNORE INTO folders(id,name,kind) VALUES(?,?,?)`, b.id, b.name+" mail", b.kind)
 	}
 	w.Exec(`INSERT OR IGNORE INTO folders(id,name,kind) VALUES(?,'','reserved')`, firstCustom)
 	r, err := sql.Open("sqlite3", base+"&_query_only=1&_cache_size=-65536&_mmap_size=2147483648")

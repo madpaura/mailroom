@@ -117,18 +117,34 @@ func (s *Server) act(w http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, err
 	}
 	in.Conv = in.Conv && in.Do != "star"
-	ids, err := s.chosen(in.choice, in.Do != "move" && in.Do != "delete")
+	ids, err := s.chosen(in.choice, in.Do != "move" && in.Do != "delete" && in.Do != "snooze" && in.Do != "unsnooze")
 	if err != nil {
 		return nil, err
+	}
+
+	if in.Do == "snooze" || in.Do == "remind" && in.Value != "0" {
+		if t, _ := strconv.ParseInt(in.Value, 10, 64); t <= time.Now().Unix() || t > time.Now().AddDate(20, 0, 0).Unix() {
+			return nil, bad("Choose a time in the future.")
+		}
 	}
 
 	before := []prior{}
 	err = s.S.Tx(func(tx *sql.Tx) error {
 		target, _ := strconv.ParseInt(in.Value, 10, 64)
+		if in.Do == "move" || in.Do == "delete" { // putting a conversation away also ends "no reply yet"
+			for _, id := range in.IDs {
+				if _, err := tx.Exec(`DELETE FROM pinned WHERE why='noreply' AND msg IN (SELECT id FROM messages WHERE conv=(SELECT conv FROM messages WHERE id=?))`, id); err != nil {
+					return err
+				}
+			}
+		}
 		if in.Do == "move" {
 			var k string
 			if tx.QueryRow(`SELECT kind FROM folders WHERE id=? AND kind<>'reserved'`, target).Scan(&k) != nil || k == "outbox" {
 				return bad("That folder does not exist.")
+			}
+			if k == "snoozed" {
+				return bad("Use Snooze and pick a time to put mail there.")
 			}
 		}
 		for _, id := range ids {
@@ -153,6 +169,18 @@ func (s *Server) act(w http.ResponseWriter, r *http.Request) (any, error) {
 					tx.Exec(`DELETE FROM outbox WHERE msg=?`, id)
 				}
 				_, err = tx.Exec(`UPDATE messages SET folder=? WHERE id=?`, target, id)
+			case "snooze":
+				var ok bool
+				if ok, err = app.Snooze(tx, id, p.Folder, target); err == nil && !ok {
+					continue
+				}
+			case "unsnooze":
+				if err = tx.QueryRow(`SELECT f.id FROM snoozed s JOIN folders f ON f.id=s.folder WHERE s.msg=?`, id).Scan(&target); err != nil {
+					target = store.Inbox
+				}
+				_, err = tx.Exec(`UPDATE messages SET folder=? WHERE id=? AND folder=?`, target, id, store.Snoozed)
+			case "remind":
+				err = app.Remind(tx, id, target)
 			case "delete": // for good; only from trash, spam and drafts
 				if p.Folder != store.Trash && p.Folder != store.Spam && p.Folder != store.Drafts {
 					continue
@@ -538,10 +566,18 @@ func (s *Server) draft(w http.ResponseWriter, r *http.Request) (any, error) {
 func (s *Server) send(w http.ResponseWriter, r *http.Request) (any, error) {
 	var in struct {
 		app.Compose
-		Delay int `json:"delay"`
+		Delay int   `json:"delay"`
+		At    int64 `json:"at"` // send at this time instead
 	}
 	if err := decode(r, &in); err != nil {
 		return nil, err
+	}
+	if in.At > 0 {
+		id, err := s.A.SendLater(&in.Compose, time.Unix(in.At, 0))
+		if err != nil {
+			return nil, bad("%v", err)
+		}
+		return map[string]any{"id": id}, nil
 	}
 	id, err := s.A.Send(&in.Compose, time.Duration(min(max(in.Delay, 0), 60))*time.Second)
 	if err != nil {

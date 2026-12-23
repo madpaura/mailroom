@@ -1,7 +1,8 @@
 // The reading pane: one conversation, newest message open.
 import { h, icon, btn, $, api, when, whenLong, size, avatar, toast, oops, menu, dialog } from './util.js';
-import { S, pane, act, exportMail, del, closeConv, step, folder, pickFolder, pickLabel, saveSettings, key } from './app.js';
+import { S, pane, act, exportMail, del, closeConv, snoozeMenu, remind, step, folder, pickFolder, pickLabel, saveSettings, key } from './app.js';
 import { composeFrom, resume } from './composer.js';
+import { pickTime, soonIn } from './later.js';
 import { openSettings } from './settings.js';
 
 const convs = new Map(), msgs = new Map();
@@ -36,6 +37,7 @@ export async function showConv(el, row, view) {
   const labels = [...new Set(list.flatMap(m => m.labels || []))];
   const bar = h('div.rbar', {}, btn('back', 'Back to list', () => closeConv(), 'bk'), btn('archive', 'Archive (e)', () => act('move', '5', ids)), btn('trash', 'Delete (#)', () => del(ids)), btn('spam', view === '6' ? 'Not spam' : 'Report spam (!)', () => act('move', view === '6' ? '1' : '6', ids)),
     h('span.vr'), btn('mail', 'Mark as unread', () => { act('unread', '', ids); if (!document.body.classList.contains('split')) closeConv(); }), btn('folder', 'Move to (v)', e => pickFolder(e.currentTarget, v => act('move', v, ids))),
+    (![2, 3, 4].includes(row.folder) || row.pin === 'noreply') && btn('clock', 'Snooze (b)', e => snoozeMenu(e.currentTarget, ids, row)),
     btn('label', 'Label (l)', e => pickLabel(e.currentTarget, labels, async (n, on) => { await act(on ? 'label' : 'unlabel', n, ids); forget(row.conv); showConv(el, row, view); })),
     h('span.grow'), btn('down', 'Next (j)', () => step(1)), btn('down', 'Previous (k)', () => step(-1), 'flip'));
   const wrap = h('div.conv', {}, h('div.subj', {}, h('h2', {}, subject), f && h('span.fo', {}, f.name), labels.map(id => S.boot.labels.find(l => l.id === id)).filter(Boolean).map(l => h('span.lb', { style: { '--c': l.color } }, l.name))));
@@ -75,6 +77,7 @@ function card(m, openNow) {
     const show = () => { frame.src = `api/msg/${m.id}/html?images=1`; $('.banner', c)?.remove(); };
     const more = e => menu(e.currentTarget, [
       { text: 'Reply all', icon: 'replyall', run: () => composeFrom('all', m.id) }, { text: 'Forward', icon: 'forward', run: () => composeFrom('forward', m.id) }, { sep: 1 },
+      m.folder === 3 && { text: m.at ? 'Change reply reminder…' : 'Remind me if nobody replies…', icon: 'clock', run: () => pickTime(c.querySelector('.mh .ib:last-child'), 'Remind me if nobody replies by', t => { m.at = t; remind(m.id, t).then(() => draw(true)); }, { ok: 'Remind me', more: [m.at && { text: 'Stop waiting for a reply', icon: 'x', run: () => { m.at = 0; remind(m.id, 0).then(() => draw(true)); } }] }) },
       { text: 'Print or save as PDF', icon: 'print', run: () => print(m.id, pics) }, d.raw && { text: 'Download original', icon: 'dl', run: () => { location.href = `api/msg/${m.id}/source`; } },
       { text: 'Export to PST', icon: 'dl', run: () => exportMail({ ids: [m.id] }) },
       d.headers && { text: 'Show headers', icon: 'key', run: () => dialog('Message headers', h('pre.hdr', {}, d.headers), [], 'big') }, { text: 'Create a rule from this…', icon: 'rule', run: () => openSettings('rules', { from: d.from.email, name: d.from.name }) }]);
@@ -84,6 +87,8 @@ function card(m, openNow) {
       h('time', { title: whenLong(d.date) }, when(d.date)),
       m.folder === 2 ? h('button.btn', { type: 'button', onclick: () => composeFrom('draft', m.id) }, 'Edit draft') : [h('button.ib.st' + (m.starred ? '.on' : ''), { type: 'button', title: 'Star', 'aria-label': 'Star', onclick: async e => { m.starred = !m.starred; e.currentTarget.classList.toggle('on', m.starred); await api('act', { ids: [m.id], do: 'star', value: m.starred ? '1' : '0' }).catch(oops); const r = S.rows.find(r => r.id === m.id); if (r) { r.starred = m.starred; } } }, icon('star')), btn('reply', 'Reply (r)', () => composeFrom('reply', m.id)), btn('more', 'More', more)]);
     c.replaceChildren(...[head, det,
+      m.folder === 4 && m.at > 0 && h('div.banner', {}, icon('clock', 18), h('span.grow', {}, 'Goes out ' + soonIn(new Date(m.at * 1000)) + '.'), h('button.link', { type: 'button', onclick: () => api('retry', { id: m.id }).then(() => { closeConv(); toast('Sending now…'); }).catch(oops) }, 'Send now'), h('button.link', { type: 'button', onclick: () => api('unsend', { id: m.id }).then(x => { closeConv(); resume(x); }).catch(oops) }, 'Edit or cancel')),
+      m.folder === 3 && m.at > 0 && h('div.banner', {}, icon('clock', 18), h('span.grow', {}, 'You get a reminder if nobody replies by ' + soonIn(new Date(m.at * 1000)) + '.'), h('button.link', { type: 'button', onclick: () => { m.at = 0; remind(m.id, 0).then(() => draw(true)); } }, 'Cancel')),
       m.error && h('div.banner.bad', {}, h('span.grow', {}, 'Not sent: ' + m.error), h('button.link', { type: 'button', onclick: () => api('retry', { id: m.id }).then(() => toast('Trying again.')).catch(oops) }, 'Try again'), h('button.link', { type: 'button', onclick: () => api('unsend', { id: m.id }).then(x => { closeConv(); resume(x); }).catch(oops) }, 'Edit')),
       d.remote > 0 && !pics && h('div.banner', {}, icon('image', 18), h('span.grow', {}, 'Pictures from the internet are not loaded, so the sender cannot tell you opened this.'), h('button.link', { type: 'button', onclick: show }, 'Show pictures'), d.from.email && h('button.link', { type: 'button', onclick: () => { saveSettings({ trusted: [...S.set.trusted, d.from.email.toLowerCase()] }); show(); } }, 'Always for this sender')),
       frame, files.length && h('div.files', {}, h('div.fh', {}, `${files.length} attachment${files.length > 1 ? 's' : ''}`), files.map(attachment))].filter(Boolean));

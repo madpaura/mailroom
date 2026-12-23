@@ -1,6 +1,7 @@
 // Writing mail: floating windows with a rich editor, autosaved drafts, undo send.
 import { BASE, TOO_BIG, h, icon, btn, api, size, toast, oops, menu, closeMenu, dialog, ask, sure, debounce } from './util.js';
 import { S } from './app.js';
+import { pickTime, WAITS, soonIn } from './later.js';
 import { openSettings } from './settings.js';
 
 let dock;
@@ -127,8 +128,8 @@ function window_(c, focus) {
   const done = () => { closed = true; live.delete(me); w.remove(); };
   const close = async () => { if (!closed) { w.hidden = true; await saveNow(); if (state.textContent === 'Draft not saved') { w.hidden = false; return toast('The draft could not be saved, so the window stays open.'); } done(); if (c.draft && !sent) toast('Draft saved.'); } };
   const discard = async () => { sent = true; await saving; done(); if (c.draft) api('act', { ids: [c.draft], do: 'move', value: '7' }).then(r => toast('Draft discarded.', 'Undo', () => api('undo', r.undo).catch(oops))).catch(oops); };
-  const send = async () => {
-    if (sent) return;
+  const send = async at => {
+    if (sent) return; at = typeof at === 'number' ? at : 0;
     const m = gather();
     if (!m.to.length) { fields.to.inp.focus(); return toast('Add at least one recipient.'); }
     if (uploads) return toast('Wait for the attachments to finish uploading.');
@@ -139,16 +140,20 @@ function window_(c, focus) {
     sent = true; w.classList.add('sending');
     try {
       await saving; m.draft = c.draft || 0;
-      const r = await api('send', { ...m, delay: S.set.undo });
+      const r = await api('send', { ...m, delay: S.set.undo, at });
       done();
-      if (S.set.undo) toast('Sending…', 'Undo', () => api('unsend', { id: r.id }).then(resume).catch(oops), S.set.undo * 1000 - 300);
+      if (at) toast('Will be sent ' + soonIn(new Date(at * 1000)) + '.', 'Undo', () => api('unsend', { id: r.id }).then(resume).catch(oops), 10000);
+      else if (S.set.undo) toast('Sending…', 'Undo', () => api('unsend', { id: r.id }).then(resume).catch(oops), S.set.undo * 1000 - 300);
     } catch (e) { sent = false; w.classList.remove('sending'); oops(e); }
   };
+  const wait = h('button.chip.on', { type: 'button', title: 'Remind me if nobody replies', onclick: e => later(e) }), drawWait = () => { const x = WAITS.find(x => x[0] === c.remind); wait.hidden = !x; wait.replaceChildren(icon('clock', 14), ' No reply in ' + x?.[1]); };
+  const later = e => pickTime(e.currentTarget, 'Send later', send, { send: true, ok: 'Schedule', more: [{ sep: 1 }, { head: 1, text: 'Remind me if nobody replies in' }, ...WAITS.map(([s, n]) => ({ text: n, icon: 'bell', checked: c.remind === s, run: () => { c.remind = c.remind === s ? 0 : s; drawWait(); touch(); } }))] });
+  drawWait();
   const max = btn('max', 'Full size', () => { w.classList.remove('mini'); w.classList.toggle('big'); });
   const imp = btn('important', 'High importance', () => { c.important = !c.important; imp.classList.toggle('on', c.important); touch(); }); imp.classList.toggle('on', !!c.important);
   w.append(h('header', { ondblclick: () => max.click(), onclick: e => { if (w.classList.contains('mini') && !e.target.closest('button')) me.min(false); } }, head, state, btn('min', 'Minimise', () => me.min(!w.classList.contains('mini'))), max, btn('x', 'Save and close', close)),
     S.boot.accounts.length > 1 && h('div.cf', {}, h('span.cl', {}, 'From'), from) || '', to, cc, bcc, subj, frame, files, tools,
-    h('footer', {}, h('button.btn.primary', { type: 'button', title: 'Send (Ctrl+Enter)', onclick: send }, 'Send'), btn('clip', 'Attach files', () => file.click()), btn('image', 'Insert picture', () => pic.click()), btn('link', 'Insert link (Ctrl+K)', link), imp, h('span.grow'), btn('trash', 'Discard draft', discard)), file, pic);
+    h('footer', {}, h('button.btn.primary', { type: 'button', title: 'Send (Ctrl+Enter)', onclick: () => send() }, 'Send'), h('button.btn.primary.caret', { type: 'button', title: 'Send later and reminders', 'aria-label': 'Send later and reminders', onclick: later }, icon('down', 16)), wait, btn('clip', 'Attach files', () => file.click()), btn('image', 'Insert picture', () => pic.click()), btn('link', 'Insert link (Ctrl+K)', link), imp, h('span.grow'), btn('trash', 'Discard draft', discard)), file, pic);
   const keys = e => {
     const m = e.ctrlKey || e.metaKey; e.stopPropagation();
     if (m && e.key === 'Enter') { e.preventDefault(); send(); } else if (m && e.key.toLowerCase() === 'k') { e.preventDefault(); link(); } else if (m && e.key.toLowerCase() === 's') { e.preventDefault(); dirty = true; saveNow(); } else if (e.key === 'Escape') close();

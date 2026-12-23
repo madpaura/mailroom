@@ -123,3 +123,10 @@ dialog>header{display:flex;align-items:center;padding:12px 12px 12px 22px;border
 .sbody .opt + h3, .sbody .item + h3 { margin-top: 32px; }
 .sbody p.warn { display: flex; gap: 10px; background: var(--read); border-radius: 10px; padding: 11px 14px; margin: 4px 0 10px; }
 .sbody p.warn svg { flex: none; margin-top: 1px; }
+.cw footer .btn.primary:has(+ .caret) { margin-right: 1px; border-radius: 18px 5px 5px 18px; }
+.cw footer .btn.caret { padding: 8px 8px 8px 6px; border-radius: 5px 18px 18px 5px; }
+.cw footer .chip { white-space: nowrap; }
+.chip svg, .wait svg { vertical-align: -2px; }
+.fo.wait { color: var(--softt); background: var(--soft); }
+.wait svg { margin-right: 3px; }
+.mhead { padding: 6px 16px 4px; font-size: 12px; font-weight: 600; color: var(--dim); }

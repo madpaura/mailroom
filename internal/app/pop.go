@@ -326,6 +326,9 @@ func (a *App) receive(ac *Account, uid string, raw []byte, rules []*Rule, first 
 				return err
 			}
 			a.S.SeeContact(tx, in.From, false)
+			if err := a.answered(tx, in, m); err != nil {
+				return err
+			}
 		}
 		_, err := tx.Exec(`INSERT OR REPLACE INTO pop_seen VALUES(?,?,?)`, ac.ID, uid, time.Now().Unix())
 		return err

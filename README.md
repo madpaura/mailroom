@@ -108,6 +108,12 @@ Settings, Appearance has the font, theme and background: a colour, one of the pi
 
 The fonts are under the SIL Open Font License, see [THIRD-PARTY.md](THIRD-PARTY.md).
 
+## Snooze, send later and reply reminders
+
+- **Snooze** (clock button, or `b`) takes a conversation out of the Inbox until the time you pick. Then it is back on top, unread, with an alert. A reply brings it back earlier. Until then it is in the Snoozed folder.
+- **Send later**: the arrow next to Send. The message waits in the Outbox, where you can still change it, cancel it or send it right away. Mailroom has to be running at that time; if it is not, the message goes out as soon as it is.
+- **Reply reminders**: the same arrow offers "Remind me if nobody replies in...". For a message you already sent, open it and use its menu. If no answer has come by then, the message shows up on top of the Inbox. Automatic replies do not count as an answer.
+
 ## Alerts and the app
 
 Settings, Alerts and app turns on notifications for the device you are using, on a PC or a phone. They arrive also when Mailroom is closed, and on a phone or in Chrome and Edge you can archive a message or mark it as read right from the notification. You choose between all mail in the Inbox and only people you have written to before. The same page installs Mailroom as an app with its own icon and can make it open the e-mail links on web pages.

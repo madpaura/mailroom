@@ -90,6 +90,7 @@ func (a *App) Start() {
 	go a.importLoop()
 	go a.S.Warm()
 	go a.backupLoop()
+	go a.laterLoop()
 	go a.fileTextLoop()
 	go func() {
 		for {
@@ -145,8 +146,12 @@ func (a *App) Subscribe() (chan []byte, func()) {
 	return c, func() { a.mu.Lock(); delete(a.subs, c); a.mu.Unlock() }
 }
 
-func (a *App) Accounts() []*Account {
-	rs, err := a.S.Query(`SELECT id,config FROM accounts ORDER BY id`)
+func (a *App) Accounts() []*Account { return a.accounts(a.S) }
+
+func (a *App) accounts(db interface {
+	Query(string, ...any) (*sql.Rows, error)
+}) []*Account {
+	rs, err := db.Query(`SELECT id,config FROM accounts ORDER BY id`)
 	if err != nil {
 		return nil
 	}

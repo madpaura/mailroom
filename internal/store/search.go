@@ -32,6 +32,8 @@ type Row struct {
 	Count      int     `json:"count"`
 	Labels     []int64 `json:"labels,omitempty"`
 	Error      string  `json:"error,omitempty"`
+	At         int64   `json:"at,omitempty"`     // when it comes back, leaves, or came back
+	Pin        string  `json:"pin,omitempty"`    // why it is listed at that time: snoozed or noreply
 	InFile     string  `json:"inFile,omitempty"` // the attachment a search hit was found in
 }
 
@@ -368,7 +370,11 @@ func (s *Store) decorate(rows []Row, group bool) error {
 		}
 		rs.Close()
 		if r.Folder == Outbox {
-			s.r.QueryRow(`SELECT error FROM outbox WHERE msg=?`, r.ID).Scan(&r.Error)
+			s.r.QueryRow(`SELECT error, CASE WHEN json_extract(draft,'$.later') AND send_at BETWEEN 0 AND 1<<39 THEN send_at ELSE 0 END FROM outbox WHERE msg=?`, r.ID).Scan(&r.Error, &r.At)
+		} else if r.Folder == Snoozed {
+			s.r.QueryRow(`SELECT until FROM snoozed WHERE msg=?`, r.ID).Scan(&r.At)
+		} else if r.Folder == Sent && r.At == 0 {
+			s.r.QueryRow(`SELECT at FROM followup WHERE msg=?`, r.ID).Scan(&r.At)
 		}
 	}
 	return nil
@@ -413,7 +419,83 @@ func (s *Store) List(view, filter string, cursor int64, limit int, group bool) (
 		// Skip messages whose conversation already appeared on an earlier page.
 		where += " AND NOT EXISTS (SELECT 1 FROM messages n WHERE n.conv=m.conv AND n.folder=m.folder AND n.id>m.id)"
 	}
-	return s.collect(`SELECT `+cols+` FROM messages m WHERE m.id<?`+where+` ORDER BY m.id DESC`, args, limit, group)
+	q := `SELECT ` + cols + ` FROM messages m WHERE m.id<?` + where + ` ORDER BY m.id DESC`
+	if !inFolder {
+		return s.collect(q, args, limit, group)
+	}
+	folder := args[1].(int64)
+	if folder == Snoozed { // what comes back first is on top; there is never much
+		rows, _, err := s.collect(`SELECT `+cols+` FROM messages m LEFT JOIN snoozed s ON s.msg=m.id WHERE m.id<?`+where+` ORDER BY ifnull(s.until,0), m.id DESC`, args, 1000, group)
+		return rows, 0, err
+	}
+	pins, err := s.pins(folder, filter, group)
+	if err != nil {
+		return nil, 0, err
+	}
+	// Pinned messages leave their old place and go where their new time puts them.
+	taken := map[int64]bool{}
+	for _, p := range pins {
+		taken[p.Conv], taken[p.ID] = group, true
+	}
+	rows, next, err := s.collect(q, args, limit, group)
+	if err != nil {
+		return nil, 0, err
+	}
+	out := []Row{}
+	put := func(until int64) {
+		for len(pins) > 0 && pins[0].At >= until {
+			if pins[0].At < cursor>>20 { // else it was on an earlier page
+				out = append(out, pins[0])
+			}
+			pins = pins[1:]
+		}
+	}
+	for _, r := range rows {
+		put(r.Date)
+		if !taken[r.ID] && !(group && taken[r.Conv]) {
+			out = append(out, r)
+		}
+	}
+	if next == 0 {
+		put(0)
+	}
+	return out, next, nil
+}
+
+// pins lists what is pinned in a folder, latest first.
+func (s *Store) pins(folder int64, filter string, group bool) ([]Row, error) {
+	where := ""
+	switch filter {
+	case "unread":
+		where = " AND m.unread=1"
+	case "files":
+		where = " AND m.files>0"
+	case "starred":
+		where = " AND m.starred=1"
+	}
+	rs, err := s.r.Query(`SELECT `+cols+` FROM pinned p JOIN messages m ON m.id=p.msg WHERE p.folder=?`+where+` ORDER BY p.at DESC, m.id DESC`, folder)
+	if err != nil {
+		return nil, err
+	}
+	defer rs.Close()
+	out := []Row{}
+	seen := map[int64]bool{}
+	for rs.Next() {
+		r, err := scanRow(rs)
+		if err != nil {
+			return nil, err
+		}
+		if !group || !seen[r.Conv] {
+			seen[r.Conv] = true
+			out = append(out, r)
+		}
+	}
+	rs.Close()
+	err = s.decorate(out, group)
+	for i := range out {
+		s.r.QueryRow(`SELECT at,why FROM pinned WHERE msg=?`, out[i].ID).Scan(&out[i].At, &out[i].Pin)
+	}
+	return out, err
 }
 
 // MatchSnippet picks the part of a message around the first search hit.

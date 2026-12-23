@@ -322,7 +322,7 @@ func (a *App) RunRule(r *Rule, folder int64) (int, error) {
 	one := *r
 	in, args := `folder=?`, []any{folder}
 	if folder == 0 {
-		in, args = `folder NOT IN (?,?,?,?,?)`, []any{store.Drafts, store.Sent, store.Outbox, store.Spam, store.Trash}
+		in, args = `folder NOT IN (?,?,?,?,?,?)`, []any{store.Drafts, store.Sent, store.Outbox, store.Spam, store.Trash, store.Snoozed}
 	}
 	one.Enabled = true
 	hits := 0
