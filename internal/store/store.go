@@ -62,6 +62,10 @@ CREATE TABLE IF NOT EXISTS pop_seen(account INTEGER, uid TEXT, at INTEGER, PRIMA
 CREATE TABLE IF NOT EXISTS rules(id INTEGER PRIMARY KEY, pos INTEGER NOT NULL, config TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS outbox(msg INTEGER PRIMARY KEY, send_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', eml TEXT NOT NULL, rcpt TEXT NOT NULL, account INTEGER NOT NULL, draft TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS filetext(sha TEXT PRIMARY KEY, text BLOB, error TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS filequeue(msg INTEGER PRIMARY KEY);
+CREATE TRIGGER IF NOT EXISTS a_queue AFTER INSERT ON attachments WHEN new.inline=0 BEGIN
+  INSERT OR IGNORE INTO filequeue VALUES(new.msg); END;
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, expires INTEGER NOT NULL) WITHOUT ROWID;
 CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(subject, sender, people, body, files,
   content='', contentless_delete=1, tokenize="unicode61 remove_diacritics 2", prefix='2 3 4');
@@ -395,10 +399,6 @@ func (s *Store) Insert(tx *sql.Tx, m *Incoming) error {
 	if m.Plain == "" {
 		m.Plain = m.Text
 	}
-	var people []string
-	for _, p := range m.To {
-		people = append(people, p.Name, p.Email)
-	}
 	m.Measure()
 	names := []string{}
 	for _, f := range m.Files {
@@ -426,8 +426,7 @@ func (s *Store) Insert(tx *sql.Tx, m *Incoming) error {
 		}
 		f.ID, _ = res.LastInsertId()
 	}
-	if _, err = tx.Exec(`INSERT INTO fts(rowid,subject,sender,people,body,files) VALUES(?,?,?,?,?,?)`, m.ID, m.Subject,
-		m.From.Name+" "+m.From.Email, strings.Join(people, " "), clip(m.Plain, 512<<10), strings.Join(names, " ")); err != nil {
+	if err = index(tx, m.ID, m.Subject, m.From.Name+" "+m.From.Email, m.To, clip(m.Plain, 512<<10), names); err != nil {
 		return err
 	}
 	for _, l := range m.Labels {
@@ -461,7 +460,7 @@ func AddLabel(tx *sql.Tx, msg int64, name string) error {
 func (s *Store) Delete(tx *sql.Tx, ids []int64) error {
 	for _, id := range ids {
 		for _, q := range []string{`DELETE FROM fts WHERE rowid=?`, `DELETE FROM messages WHERE id=?`, `DELETE FROM bodies WHERE id=?`,
-			`DELETE FROM attachments WHERE msg=?`, `DELETE FROM message_labels WHERE msg=?`, `DELETE FROM outbox WHERE msg=?`} {
+			`DELETE FROM attachments WHERE msg=?`, `DELETE FROM message_labels WHERE msg=?`, `DELETE FROM outbox WHERE msg=?`, `DELETE FROM filequeue WHERE msg=?`} {
 			if _, err := tx.Exec(q, id); err != nil {
 				return err
 			}
@@ -543,6 +542,7 @@ func (s *Store) SweepFiles() (n int, err error) {
 		var x int
 		if s.r.QueryRow(`SELECT 1 FROM attachments WHERE sha=?1 UNION ALL SELECT 1 FROM outbox WHERE eml=?1 UNION ALL SELECT 1 FROM bodies WHERE raw=?1 LIMIT 1`, d.Name()).Scan(&x) == sql.ErrNoRows {
 			if os.Remove(p) == nil {
+				s.Exec(`DELETE FROM filetext WHERE sha=?`, d.Name())
 				n++
 			}
 		}

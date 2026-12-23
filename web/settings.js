@@ -22,11 +22,14 @@ function general(el) {
   put(el, h('h3', {}, 'General'),
     opt('Reading pane', 'On narrow windows a message always opens over the list.', pick(s.pane, [['right', 'Beside the list'], ['off', 'Open over the list']], v => set({ pane: v }))),
     opt('Group mail into conversations', '', tick(s.group, v => set({ group: v }, true))),
+    opt('Search inside attachments', filesNote(), tick(s.files, v => set({ files: v }))),
     opt('Pictures from the internet', 'Loading them tells the sender when and where you opened the message.', pick(s.images, [['ask', 'Ask before loading'], ['always', 'Always load']], v => set({ images: v }))),
     opt('Undo send', 'How long a message waits before it really leaves.', pick(s.undo, [[0, 'Off'], [5, '5 seconds'], [10, '10 seconds'], [20, '20 seconds'], [30, '30 seconds']], v => set({ undo: +v }))),
     s.trusted.length && opt('Senders whose pictures always load', s.trusted.join(', '), h('button.btn', { type: 'button', onclick: () => { set({ trusted: [] }); again(); } }, 'Forget all')),
     S.boot.password && opt('Sign out everywhere', '', h('button.btn', { type: 'button', onclick: () => api('logout', {}).then(() => location.replace('login.html')).catch(oops) }, 'Sign out')));
 }
+const filesNote = () => { const n = S.boot.filesLeft; return h('span.fnote', {}, 'Finds words in PDF, Word, Excel, PowerPoint and text files.' + (n ? ` ${num(n)} ${n === 1 ? 'message' : 'messages'} still to read; this runs in the background.` : '')); };
+export const filesChanged = () => $('.fnote')?.replaceWith(filesNote());
 const FONTS = ['Plus Jakarta Sans', 'Outfit', 'Figtree', 'Manrope', 'Space Grotesk', 'Nunito', 'Lexend', 'Sora', 'system'];
 const COLOURS = ['#dbe7ff', '#d9f2e6', '#ffe9d6', '#fbdde7', '#e7defa', '#1f2a44', '#173b3a', '#3a1f3d'];
 function looks(el) {

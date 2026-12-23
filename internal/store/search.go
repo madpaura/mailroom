@@ -32,6 +32,7 @@ type Row struct {
 	Count      int     `json:"count"`
 	Labels     []int64 `json:"labels,omitempty"`
 	Error      string  `json:"error,omitempty"`
+	InFile     string  `json:"inFile,omitempty"` // the attachment a search hit was found in
 }
 
 const cols = `m.id,m.folder,m.conv,m.unread,m.starred,m.replied,m.forwarded,m.importance,m.size,m.files,m.account,m.subject,m.from_name,m.from_email,m.to_line,m.snippet`
@@ -421,19 +422,48 @@ func (s *Store) MatchSnippet(r *Row, terms []string) {
 		return
 	}
 	head := strings.ToLower(r.Subject + " " + r.FromName + " " + r.FromEmail + " " + r.Snippet)
+	var rest []string
 	for _, t := range terms {
-		if strings.Contains(head, t) {
-			return
+		if !strings.Contains(head, t) {
+			rest = append(rest, t)
 		}
+	}
+	if len(rest) == 0 {
+		return
 	}
 	var h, tx []byte
 	if s.r.QueryRow(`SELECT html,text FROM bodies WHERE id=?`, r.ID).Scan(&h, &tx) != nil {
 		return
 	}
-	text := s.unpack(tx)
-	if text == "" && PlainText != nil {
-		text = PlainText(s.unpack(h))
+	if v := around(s.body(h, tx), rest); v != "" {
+		r.Snippet = v
+		return
 	}
+	if r.Files == 0 {
+		return
+	}
+	files, _ := s.Files(r.ID)
+	for _, f := range files {
+		if !f.Inline {
+			if v := around(s.FileText(f.SHA), rest); v != "" {
+				r.Snippet, r.InFile = v, f.Name
+				return
+			}
+		}
+	}
+}
+
+// body is the searchable text of a message.
+func (s *Store) body(html, text []byte) string {
+	t := s.unpack(text)
+	if strings.TrimSpace(t) == "" && PlainText != nil {
+		t = PlainText(s.unpack(html))
+	}
+	return t
+}
+
+// around cuts out the text near the first of the terms.
+func around(text string, terms []string) string {
 	low := strings.ToLower(text)
 	if len(low) != len(text) {
 		text = low
@@ -444,10 +474,10 @@ func (s *Store) MatchSnippet(r *Row, terms []string) {
 			for from > 0 && text[from]&0xC0 == 0x80 {
 				from--
 			}
-			r.Snippet = "…" + Snippet(text[from:], 180)
-			return
+			return "…" + Snippet(text[from:], 180)
 		}
 	}
+	return ""
 }
 
 // PlainText converts HTML to text; set by the program to avoid an import cycle.

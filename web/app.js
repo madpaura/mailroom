@@ -2,10 +2,10 @@
 import { h, icon, btn, $, api, when, num, avatar, toast, oops, menu, closeMenu, dialog, ask, sure, debounce, mark, fill } from './util.js';
 import { showConv, clearReader, forget, prefetch, readerKey, refreshConv } from './reader.js';
 import { compose, composeFrom } from './composer.js';
-import { openSettings, jobsChanged, backupChanged } from './settings.js';
+import { openSettings, jobsChanged, backupChanged, filesChanged } from './settings.js';
 
 export const S = { boot: null, view: '1', filter: '', q: '', rows: [], next: 0, terms: [], sel: new Set(), all: false, cur: 0, open: 0, focus: -1, set: {} };
-const DEF = { group: true, pane: 'right', density: 'cozy', theme: 'auto', images: 'ask', undo: 10, trusted: [], closed: [], font: 'Plus Jakarta Sans', bg: '', glass: 25, soften: 0 };
+const DEF = { group: true, files: true, pane: 'right', density: 'cozy', theme: 'auto', images: 'ask', undo: 10, trusted: [], closed: [], font: 'Plus Jakarta Sans', bg: '', glass: 25, soften: 0 };
 export const PICTURES = { mist: 'Misty hills', aurora: 'Aurora', dunes: 'Dunes', dusk: 'Dusk', pines: 'Pines', silk: 'Silk' };
 export const BLENDS = { dawn: 'linear-gradient(135deg,#ffd9c0,#f4b6d2 45%,#a9c1f5)', lagoon: 'linear-gradient(135deg,#b8f0e0,#7cc4ea 55%,#7f8fe8)', meadow: 'linear-gradient(135deg,#f3f7c6,#a8dcae 55%,#5fb3a4)', plum: 'linear-gradient(135deg,#33206b,#8a3f8f 55%,#f08a7c)', night: 'linear-gradient(135deg,#0c1330,#23386e 55%,#3f7f96)', slate: 'linear-gradient(135deg,#dfe5ec,#aab7c6)' };
 // backdrop turns the saved choice into CSS: a colour, blend:name, pic:name, or own:version for an uploaded picture.
@@ -278,6 +278,7 @@ function row(r) {
     h('span.txt', {}, r.error && h('span.err', {}, 'Not sent'), r.importance === 2 && h('span.imp', { title: 'High importance' }, '!'),
       labels.map(l => h('span.lb', { style: { '--c': l.color } }, l.name)),
       S.q && r.folder !== 1 && folder(r.folder) && h('span.fo', {}, folder(r.folder).name),
+      r.inFile && h('span.fo.inf', { title: 'Found in ' + r.inFile }, icon('clip', 13), r.inFile),
       h('span.sub', {}, ...mark(r.subject || '(no subject)', S.terms)), h('span.sn', {}, ...mark(r.error || r.snippet, S.terms))),
     h('span.mk', {}, r.replied && icon('reply', 15), r.forwarded && icon('forward', 15), r.files > 0 && icon('clip', 16)),
     h('time', {}, when(r.date)),
@@ -329,7 +330,7 @@ function drawBar() {
     h('span.cnt', {}, S.all ? 'All selected' : num(n) + ' selected'),
     btn('archive', 'Archive', () => act('move', '5', ids())), btn('trash', S.view === '7' ? 'Delete for good' : 'Delete', () => del(ids())), btn('spam', S.view === '6' ? 'Not spam' : 'Report spam', () => act('move', S.view === '6' ? '1' : '6', ids())),
     btn(unread ? 'mailopen' : 'mail', unread ? 'Mark as read' : 'Mark as unread', () => act(unread ? 'read' : 'unread', '', ids())), btn('folder', 'Move to', e => pickFolder(e.currentTarget, v => act('move', v, ids()))), btn('label', 'Label', e => pickLabel(e.currentTarget, has, (l, on) => act(on ? 'label' : 'unlabel', l, ids()))), btn('dl', 'Export to PST', () => exportMail(chosen(ids()))),
-  ] : [h('h1', {}, title()), h('span.cnt' + (S.q ? '' : '.tot'), {}, S.q ? (S.ms != null ? `${S.rows.length}${S.next ? '+' : ''} found in ${S.ms < 10 ? S.ms.toFixed(1) : Math.round(S.ms)} ms` : '') : total), h('span.grow'), S.q && h('button.chip.mkrule', { type: 'button', title: 'Do this automatically with new mail like this', onclick: () => ruleFrom(S.q) }, icon('rule', 16), 'Create rule'),
+  ] : [h('h1', {}, title()), h('span.cnt' + (S.q ? '' : '.tot'), {}, S.q ? (S.ms != null ? `${S.rows.length}${S.next ? '+' : ''} found in ${S.ms < 10 ? S.ms.toFixed(1) : Math.round(S.ms)} ms${S.boot.filesLeft > 20 ? ' · attachments still being read' : ''}` : '') : total), h('span.grow'), S.q && h('button.chip.mkrule', { type: 'button', title: 'Do this automatically with new mail like this', onclick: () => ruleFrom(S.q) }, icon('rule', 16), 'Create rule'),
     S.q && S.rows.length > 0 && btn('dl', 'Export everything found to PST', () => exportMail({ all: true, q: S.q })),
     (S.view === '7' || S.view === '6') && !S.q && f.total > 0 && h('button.link', { type: 'button', onclick: () => empty(f) }, 'Empty ' + f.name),
     !S.q && ['', 'unread', 'files'].map(v => h('button.chip' + (S.filter === v ? '.on' : ''), { type: 'button', 'aria-pressed': String(S.filter === v), onclick: () => { S.filter = v; fetchList(); } }, { '': 'All', unread: 'Unread', files: 'Attachments' }[v]))])].flat().filter(Boolean));
@@ -510,6 +511,7 @@ function live() {
     const { kind, data } = JSON.parse(m.data);
     if (kind === 'mail') { mailChanged(); if (data?.new) toast(data.new === 1 ? 'New message.' : num(data.new) + ' new messages.'); }
     else if (kind === 'folders' || kind === 'accounts') counts();
+    else if (kind === 'filetext') { S.boot.filesLeft = data; filesChanged(); }
     else if (kind === 'backup') { S.boot.backup = data; backupChanged(); drawNav(); }
     else if (kind === 'export') {
       const was = S.boot.exports?.job?.state, now = data.job?.state; S.boot.exports = data; jobsChanged();

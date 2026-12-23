@@ -349,7 +349,7 @@ func (s *Server) boot(w http.ResponseWriter, r *http.Request) (any, error) {
 	if set == "" {
 		set = "{}"
 	}
-	return map[string]any{"folders": fs, "labels": labels, "accounts": acc, "rules": s.A.Rules(), "jobs": s.A.Jobs(), "exports": s.A.Exports(), "backup": s.A.Backup(),
+	return map[string]any{"folders": fs, "labels": labels, "accounts": acc, "rules": s.A.Rules(), "jobs": s.A.Jobs(), "exports": s.A.Exports(), "backup": s.A.Backup(), "filesLeft": s.A.FilesLeft(),
 		"settings": json.RawMessage(set), "version": s.Version, "password": s.S.Setting("password") != ""}, nil
 }
 

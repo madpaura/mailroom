@@ -53,6 +53,7 @@ type App struct {
 	jobs    []*Job
 	export  *Export
 	bak     backupRun
+	unread  int // messages whose attachments still have to be read
 	kickOut chan struct{}
 	kickImp chan struct{}
 	Now     func() time.Time
@@ -88,6 +89,7 @@ func (a *App) Start() {
 	go a.importLoop()
 	go a.S.Warm()
 	go a.backupLoop()
+	go a.fileTextLoop()
 	go func() {
 		for {
 			time.Sleep(6 * time.Hour)

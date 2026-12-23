@@ -98,6 +98,8 @@ If you do not use Docker, add `-base /mail` to the `ExecStart` line in `~/.confi
 
 Type words, or combine: `from:` `to:` `subject:` `filename:` `in:` `label:` `has:attachment` `is:unread` `is:starred` `before:2024-05-01` `after:` `older_than:1y` `newer_than:7d` `larger:5M` `"exact phrase"` `-without` `one OR two`.
 
+Search also looks inside PDF, Word, Excel, PowerPoint, OpenDocument, text and saved email attachments, and names the file in which it found the word. Mailroom reads attachments in the background after an import, so with a lot of mail it takes a while until all of them can be found. Settings, General shows how many are left and can turn this off. Scanned pages without text and files with a password cannot be searched.
+
 To do the same with new mail automatically, press **Create rule** above the search results or in the search options. The search becomes the rule's conditions, you choose what happens, and "Apply now" runs it on the mail you already have.
 
 ## Appearance
