@@ -509,14 +509,14 @@ function advanced() {
   const f = {};
   const inp = (k, label, p = {}) => h('label.fld', {}, h('span', {}, label), f[k] = h('input', p));
   const sel = (k, label, o) => h('label.fld', {}, h('span', {}, label), f[k] = h('select', {}, o.map(([v, t]) => h('option', { value: v }, t))));
-  const val = v => /\s/.test(v) ? `"${v}"` : v;
-  dialog('Search options', h('div.form', {}, inp('from', 'From'), inp('to', 'To'), inp('subject', 'Subject'), inp('has', 'Has the words'), inp('not', "Doesn't have"),
+  const val = v => /[\s;]/.test(v) ? `"${v}"` : v, vals = v => v.split(';').map(x => val(x.trim())).filter(Boolean).join(';'), who = { placeholder: 'Separate people with ;' };
+  dialog('Search options', h('div.form', {}, inp('from', 'From', who), inp('to', 'To', who), inp('subject', 'Subject'), inp('has', 'Has the words'), inp('not', "Doesn't have"),
     sel('in', 'Folder', [['', 'Everywhere except Trash and Spam'], ['anywhere', 'Everywhere'], ...S.boot.folders.map(x => [x.name, folderPath(x)])]), sel('label', 'Label', [['', 'Any'], ...S.boot.labels.map(l => [l.name, l.name])]),
     inp('after', 'From date', { type: 'date' }), inp('before', 'Before date', { type: 'date' }), inp('larger', 'Larger than (MB)', { type: 'number', min: '0' }),
     h('div.fld', {}, h('span'), h('span', {}, h('label.cb', {}, f.att = h('input', { type: 'checkbox' }), 'Has attachment'), h('label.cb', {}, f.un = h('input', { type: 'checkbox' }), 'Unread only')))),
     [{ text: 'Create rule', run: () => { const q = text(); if (!q) { toast('Fill in what the rule should look for.'); return false; } setTimeout(() => ruleFrom(q)); } }, { text: 'Cancel' }, { text: 'Search', primary: true, run: () => { el.q.value = text(); el.q.form.classList.add('has'); runSearch(); } }]);
   function text() {
-    const o = []; for (const k of ['from', 'to', 'subject', 'in', 'label', 'after', 'before']) if (f[k].value.trim()) o.push(k + ':' + val(f[k].value.trim()));
+    const o = []; for (const k of ['from', 'to', 'subject', 'in', 'label', 'after', 'before']) { const v = f[k].value.trim(), t = k === 'from' || k === 'to' ? vals(v) : v && val(v); if (t) o.push(k + ':' + t); }
     if (f.larger.value) o.push('larger:' + f.larger.value + 'M'); if (f.att.checked) o.push('has:attachment'); if (f.un.checked) o.push('is:unread');
     for (const w of f.not.value.split(/\s+/).filter(Boolean)) o.push('-' + w); if (f.has.value.trim()) o.push(f.has.value.trim());
     return o.join(' ');

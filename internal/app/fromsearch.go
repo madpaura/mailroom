@@ -17,7 +17,7 @@ func RuleFromSearch(q string) (r *Rule, skipped []string) {
 	var groups [][]Cond // alternatives joined by OR
 	var texts []string
 	or := false
-	words := store.Split(q)
+	words := store.Words(q)
 	for i, w := range words {
 		if w == "OR" && len(groups) > 0 {
 			or = true
@@ -69,7 +69,7 @@ func RuleFromSearch(q string) (r *Rule, skipped []string) {
 		if field == "" {
 			field, val = "anywhere", strings.ReplaceAll(w, `"`, "")
 		}
-		val = strings.Join(strings.Fields(strings.ReplaceAll(val, ",", " ")), " ") // a comma would separate alternatives
+		val = strings.Join(strings.Fields(strings.NewReplacer(",", " ", ";", " ").Replace(val)), " ") // commas and semicolons separate alternatives
 		if strings.TrimSpace(foldWords(val)) == "" {
 			continue
 		}

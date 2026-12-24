@@ -31,7 +31,8 @@ func TestRuleFromSearchMatchesSearch(t *testing.T) {
 	add("News|news@digest.test", "Vish", "Weekly", "Invoice tips and energy")
 	queries := []string{"invoice", "art ann", "art party", `"smith, john"`, `from:"john smith"`, "from:zoe", "cafe team", "café -weekly", "to:vish invoice", "filename:invoice", "invoice has:attachment",
 		"invoice -has:attachment", "larger:5M", "smaller:5M shop", "invoice OR category", "from:ann OR subject:weekly", "from:shop.test invoi", "-from:digest.test", "subject:invoice -tips", "energy (invoice OR party)",
-		`"energy trading"`, "body:energy", "from:john@shop.test", "cc:bob", "nothinghere"}
+		`"energy trading"`, "body:energy", "from:john@shop.test", "cc:bob", "nothinghere",
+		"from:ann;zoe", "from:ann; zoe", "from:ann@shop.test; zoe@work.test; ", "from:Zoë Ray <zoe@work.test>; ann", `from:"zoe ray";john invoice`, "-from:ann;zoe", "ann; zoe ray", "to:bob;nobody", "energy from:news ; zoe", "subject:weekly;category", `"tips; and"`, "from:ann;--; energy"}
 	if path := os.Getenv("MAILROOM_TEST_PST"); path != "" {
 		go a.importLoop()
 		a.Import(path, true, true, false, false)
@@ -97,5 +98,49 @@ func TestRunRuleOnAllReceivedMail(t *testing.T) {
 	r.Actions = []Action{{Do: "star"}}
 	if n, err := a.RunRule(r, 0); err != nil || n != 2 {
 		t.Errorf("changed %d messages, want the inbox and archive ones: %v", n, err)
+	}
+}
+
+func TestSemicolons(t *testing.T) {
+	for q, want := range map[string]string{
+		"from:a;b x":             "from:a|OR|from:b|x",
+		"from:a; b x":            "from:a|OR|from:b|x",
+		"from:Ann Lee; bob":      `from:"Ann Lee"|OR|from:bob`,
+		"-to:a;b":                "-to:a|-to:b",
+		`label:"Big Deal"; b x`:  `label:"Big Deal";b|x`,
+		"in:inbox ann; bob":      "in:inbox|ann|OR|bob",
+		"ann lee; bob k is:read": `"ann lee"|OR|"bob k"|is:read`,
+		`subject:"a; b" c`:       `subject:"a; b"|c`,
+		"x OR y":                 "x|OR|y",
+	} {
+		if got := strings.Join(store.Words(q), "|"); got != want {
+			t.Errorf("%s: got %s, want %s", q, got, want)
+		}
+	}
+	in := &store.Incoming{From: store.Person{Name: "Ann Lee", Email: "ann@x.test"}, Headers: "a; b"}
+	for _, c := range []Cond{{"from", "contains", "bob@x.test; ann@x.test"}, {"from", "contains", "Bob <bob@x.test>; Ann Lee <ann@x.test>"}, {"from", "is", "bob@x.test;ann@x.test"}, {"header", "contains", "a; b"}, {"from", "lacks", "bob; carl"}} {
+		if !c.test(in) {
+			t.Errorf("%v does not match", c)
+		}
+	}
+	if (Cond{"header", "contains", "z; b"}).test(in) || (Cond{"from", "lacks", "bob; ann"}).test(in) {
+		t.Error("matches too much")
+	}
+}
+
+func TestSearchLists(t *testing.T) {
+	a := setup(t)
+	for _, f := range []int64{store.Inbox, store.Archive, store.Sent} {
+		if err := a.S.Tx(func(tx *sql.Tx) error {
+			return a.S.Insert(tx, &store.Incoming{Folder: f, Date: time.Now().Add(time.Duration(f) * time.Second), Subject: "Hi"})
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for q, want := range map[string]int{"in:inbox; archive": 2, "in:inbox": 1, "-in:inbox;archive": 1, "in:none;nil": 0, "label:x;y": 0, "-label:x; y": 3} {
+		rows, _, err := a.S.Search(a.S.Parse(q), 0, 10, false)
+		if err != nil || len(rows) != want {
+			t.Errorf("%s: %d messages, want %d, %v", q, len(rows), want, err)
+		}
 	}
 }

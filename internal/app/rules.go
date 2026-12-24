@@ -19,7 +19,7 @@ import (
 type Cond struct {
 	Field string `json:"field"` // from, to, subject, body, header, any, anywhere, filename, files, size, account
 	Op    string `json:"op"`    // contains, lacks, words, nowords, is, starts, ends, regex, yes, no, over, under
-	Value string `json:"value"` // several alternatives may be separated by commas
+	Value string `json:"value"` // several alternatives may be separated by commas or semicolons
 }
 
 type Action struct {
@@ -148,6 +148,13 @@ func match(op, have, want string) bool {
 }
 
 func (c Cond) test(in *store.Incoming) bool {
+	// Semicolons separate too, as in Outlook, but headers and patterns are full of them.
+	if c.Op != "regex" && c.Field != "header" {
+		c.Value = strings.ReplaceAll(c.Value, ";", ",")
+		if c.Field == "from" || c.Field == "to" { // pasted as Ann Lee <ann@example.com>
+			c.Value = strings.NewReplacer("<", "", ">", "").Replace(c.Value)
+		}
+	}
 	people := func(ps ...store.Person) bool {
 		if c.Op == "lacks" || c.Op == "nowords" {
 			for _, p := range ps {

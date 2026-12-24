@@ -95,6 +95,107 @@ func Split(s string) []string {
 	return out
 }
 
+// textCols maps the search operators that look at text to their index column.
+var textCols = map[string]string{"from": "sender", "to": "people", "cc": "people", "subject": "subject", "filename": "files", "body": "body"}
+
+// list splits at semicolons outside quotes and drops empty parts.
+func list(s string) []string {
+	var out []string
+	in, start := false, 0
+	for i := 0; i <= len(s); i++ {
+		if i < len(s) && s[i] == '"' {
+			in = !in
+		}
+		if i == len(s) || (s[i] == ';' && !in) {
+			if p := strings.TrimSpace(s[start:i]); hasToken(p) {
+				out = append(out, p)
+			}
+			start = i + 1
+		}
+	}
+	return out
+}
+
+// lastSemi is the position of the last semicolon outside quotes, or -1.
+func lastSemi(s string) int {
+	in, at := false, -1
+	for i := 0; i < len(s); i++ {
+		if s[i] == '"' {
+			in = !in
+		} else if s[i] == ';' && !in {
+			at = i
+		}
+	}
+	return at
+}
+
+// Words splits a search like Split and writes out lists made with semicolons:
+// from:ann;bob and from:ann; bob become from:ann OR from:bob. Several words
+// before a semicolon belong together, as in from:Ann Lee; bob.
+func Words(text string) []string {
+	bare := func(w string) bool {
+		return w != "OR" && w != "AND" && w[0] != '-' && (w[0] == '"' || strings.IndexByte(w, ':') <= 0)
+	}
+	var out []string
+	ws := Split(text)
+	for i := 0; i < len(ws); i++ {
+		w := ws[i]
+		prefix, key := "", ""
+		if len(w) > 1 && w[0] == '-' {
+			prefix = "-"
+		}
+		if k := strings.IndexByte(w, ':'); k > 0 && w[len(prefix)] != '"' {
+			prefix, key = w[:k+1], strings.ToLower(w[len(prefix):k])
+		}
+		inList := key == "label" || key == "in" || key == "folder"
+		if w == "OR" || w == "AND" || (key != "" && textCols[key] == "" && !inList) {
+			out = append(out, w)
+			continue
+		}
+		if inList && lastSemi(w) < 0 { // in:Inbox ann; bob looks for people in the Inbox
+			out = append(out, w)
+			continue
+		}
+		run := []string{w[len(prefix):]}
+		for j := i + 1; j < len(ws) && bare(ws[j]); j++ {
+			run = append(run, ws[j])
+		}
+		end := 0 // how many words of run the list takes
+		for j, r := range run {
+			if at := lastSemi(r); at >= 0 {
+				if end = j + 1; at == len(r)-1 && end < len(run) {
+					end++
+				}
+			}
+		}
+		if end == 0 {
+			out = append(out, w)
+			continue
+		}
+		if prefix == "" {
+			end = len(run)
+		}
+		i += end - 1
+		parts := list(strings.Join(run[:end], " "))
+		for j, p := range parts {
+			if strings.IndexFunc(p, unicode.IsSpace) >= 0 && !strings.Contains(p, `"`) {
+				parts[j] = `"` + p + `"`
+			}
+		}
+		if inList {
+			out = append(out, prefix+strings.Join(parts, ";"))
+			continue
+		}
+		for j, p := range parts {
+			if j > 0 && !strings.HasPrefix(prefix, "-") {
+				out = append(out, "OR")
+			}
+			out = append(out, prefix+p)
+		}
+	}
+	return out
+}
+
 func parseDay(v string) (time.Time, bool) {
 	for _, l := range []string{"2006-1-2", "2006/1/2", "2006-1", "2006/1", "2006"} {
 		if t, err := time.ParseInLocation(l, v, time.Local); err == nil {
@@ -144,14 +245,14 @@ func ParseSize(v string) int64 {
 
 // Parse understands Gmail-style operators: from: to: subject: filename: in:
 // label: has:attachment is:unread is:starred before: after: older_than:
-// newer_than: larger: smaller: "exact phrase" -exclude and OR. The last bare
-// word also matches as a prefix, so results appear while typing.
+// newer_than: larger: smaller: "exact phrase" -exclude and OR, also written
+// as a list with semicolons (see Words). The last bare word
+// also matches as a prefix, so results appear while typing.
 func (s *Store) Parse(text string) *Query {
 	q := &Query{before: 1 << 62}
-	colsFor := map[string]string{"from": "sender", "to": "people", "cc": "people", "subject": "subject", "filename": "files", "body": "body"}
 	var pos, neg []string
 	or := false
-	words := Split(text)
+	words := Words(text)
 	typing := !strings.HasSuffix(text, " ")
 	for i, w := range words {
 		if w == "OR" && len(pos) > 0 {
@@ -168,6 +269,10 @@ func (s *Store) Parse(text string) *Query {
 		key, val := "", w
 		if k := strings.IndexByte(w, ':'); k > 0 && !strings.HasPrefix(w, `"`) {
 			key, val = strings.ToLower(w[:k]), w[k+1:]
+		}
+		var alts []string // for label: and in:
+		for _, p := range list(val) {
+			alts = append(alts, strings.ReplaceAll(p, `"`, ""))
 		}
 		phrase := strings.Contains(val, `"`)
 		val = strings.ReplaceAll(val, `"`, "")
@@ -207,20 +312,26 @@ func (s *Store) Parse(text string) *Query {
 				break
 			}
 			var ids []string
-			if rs, err := s.r.Query(`WITH RECURSIVE t(id) AS (SELECT id FROM folders WHERE name=?1 COLLATE NOCASE OR kind=lower(?1) UNION SELECT f.id FROM folders f JOIN t ON f.parent=t.id) SELECT id FROM t`, val); err == nil {
-				for rs.Next() {
-					var id int64
-					rs.Scan(&id)
-					ids = append(ids, strconv.FormatInt(id, 10))
+			for _, name := range alts {
+				if rs, err := s.r.Query(`WITH RECURSIVE t(id) AS (SELECT id FROM folders WHERE name=?1 COLLATE NOCASE OR kind=lower(?1) UNION SELECT f.id FROM folders f JOIN t ON f.parent=t.id) SELECT id FROM t`, name); err == nil {
+					for rs.Next() {
+						var id int64
+						rs.Scan(&id)
+						ids = append(ids, strconv.FormatInt(id, 10))
+					}
+					rs.Close()
 				}
-				rs.Close()
 			}
 			if !not {
 				q.inAny = true
 			}
 			q.cond(sign("m.folder IN (" + strings.Join(ids, ",") + ")"))
 		case "label":
-			q.cond(sign("m.id IN (SELECT msg FROM message_labels WHERE label=(SELECT id FROM labels WHERE name=?))"), val)
+			var names []any
+			for _, name := range alts {
+				names = append(names, name)
+			}
+			q.cond(sign("m.id IN (SELECT msg FROM message_labels WHERE label IN (SELECT id FROM labels WHERE name IN (NULL"+strings.Repeat(",?", len(names))+")))"), names...)
 		case "after", "since", "newer":
 			if t, ok := parseDay(val); ok {
 				q.from = max(q.from, t.Unix()<<20)
@@ -247,7 +358,7 @@ func (s *Store) Parse(text string) *Query {
 		if handled {
 			continue
 		}
-		col := colsFor[key]
+		col := textCols[key]
 		if col == "" {
 			val = strings.ReplaceAll(w, `"`, "")
 		}
