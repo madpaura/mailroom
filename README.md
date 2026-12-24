@@ -126,7 +126,7 @@ Reminders come as alerts on the devices you turned on under Settings, Alerts and
 
 ## Conversations and favourites
 
-- The Inbox shows one line per conversation, at the date of its newest message. A message only joins a conversation when it answers one with the same subject. To see every message on its own line, turn off Settings, General, "Group mail into conversations".
+- The Inbox shows one line per conversation, at the date of its newest message. A message only joins a conversation when it answers one with the same subject. Mail you receive from your own address, such as approval requests sent in your name, always gets its own line. To see every message on its own line, turn off Settings, General, "Group mail into conversations".
 - **Favourites**: search for something, then press Pin above the results. The search stays in the menu on the left, under Favourites, and always shows the current matches.
 
 ## Snooze, send later and reply reminders

@@ -295,6 +295,16 @@ func (a *App) fetch(id int64) (int, error) {
 
 // receive stores one downloaded message and applies the rules to it. The
 // result is nil when the message was here already.
+// isMine tells whether an address belongs to one of the accounts.
+func (a *App) isMine(email string) bool {
+	for _, ac := range a.Accounts() {
+		if strings.EqualFold(ac.Email, email) {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *App) receive(ac *Account, uid string, raw []byte, rules []*Rule, first bool) (*store.Incoming, error) {
 	m, err := mimex.Parse(raw)
 	if err != nil { // keep unreadable mail as plain source rather than lose it
@@ -309,6 +319,7 @@ func (a *App) receive(ac *Account, uid string, raw []byte, rules []*Rule, first 
 		return nil, err
 	}
 	in.Folder, in.Account, in.Unread, in.Raw = store.Inbox, ac.ID, true, sha
+	in.Alone = a.isMine(in.From.Email)
 	if spam := strings.ToLower(m.Get("X-Spam-Flag")); spam == "yes" {
 		in.Folder = store.Spam
 	}

@@ -116,3 +116,27 @@ func TestNewMailBeatsOldPin(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestOwnMailInTheInboxStandsAlone(t *testing.T) {
+	s, add, list := threadStore(t)
+	a := add(1, "a@x", "Approval", "")
+	b := add(2, "b@x", "Approval", "<a@x>")
+	add(3, "c@x", "RE: Approval", "<a@x>")
+	add(4, "d@x", "RE: Approval", "<b@x>")
+	s.Exec(`INSERT INTO accounts VALUES(1,'{"email":"Me@x"}')`)
+	s.Exec(`UPDATE messages SET from_email='me@X' WHERE id IN (?,?)`, a.ID, b.ID)
+	if got := list(); !same(got, []string{"d@x"}) {
+		t.Fatal(got)
+	}
+	s.Exec(`UPDATE settings SET v='2' WHERE k='threads'`)
+	if _, err := s.SplitThreads(); err != nil {
+		t.Fatal(err)
+	}
+	if got := list(); !same(got, []string{"d@x", "b@x", "a@x"}) {
+		t.Fatal(got)
+	}
+	add(5, "e@x", "Re: Approval", "<c@x> <a@x>")
+	if got := list(); !same(got, []string{"e@x", "b@x", "a@x"}) {
+		t.Error(got)
+	}
+}

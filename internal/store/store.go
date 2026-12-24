@@ -260,6 +260,7 @@ type Incoming struct {
 	Plain                               string // searchable text; falls back to Text
 	MessageID, InReplyTo, Refs          string
 	ConvKey                             string
+	Alone                               bool // never part of a conversation
 	Unread, Starred, Replied, Forwarded bool
 	Importance                          int
 	Files                               []File
@@ -371,9 +372,11 @@ func (s *Store) Insert(tx *sql.Tx, m *Incoming) error {
 		m.ID++
 	}
 
-	conv, err := thread(tx, m.ID, m.Subject, threadKeys(m.ConvKey, mid, m.Refs+" "+m.InReplyTo))
-	if err != nil {
-		return err
+	conv, err := m.ID, error(nil)
+	if !m.Alone {
+		if conv, err = thread(tx, m.ID, m.Subject, threadKeys(m.ConvKey, mid, m.Refs+" "+m.InReplyTo)); err != nil {
+			return err
+		}
 	}
 
 	if m.Plain == "" {

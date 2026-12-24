@@ -475,6 +475,7 @@ func (a *App) readUnit(f *pst.File, u unit) (in *store.Incoming, people []store.
 		return nil, nil, plan, 'e', err
 	}
 	in.Folder = u.folder
+	in.Alone = in.Folder == store.Inbox && a.isMine(in.From.Email)
 	if in.Folder == store.Drafts {
 		in.Unread = false
 	}

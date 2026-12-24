@@ -44,7 +44,7 @@ export async function showConv(el, row, view) {
   const wrap = h('div.conv', {}, h('div.subj', {}, h('h2', {}, subject), f && h('span.fo', {}, f.name), labels.map(id => S.boot.labels.find(l => l.id === id)).filter(Boolean).map(l => h('span.lb', { style: { '--c': l.color } }, l.name))));
   const expand = new Set([list.at(-1).id, last.id, row.id, ...list.filter(m => m.unread).slice(-5).map(m => m.id)]);
   // A long run of already-read messages folds into one line.
-  const cards = list.map(m => card(m, expand.has(m.id)));
+  const cards = list.map(m => card(m, expand.has(m.id), list.length));
   const fold = list.length > 6 ? list.slice(1, -2).filter(m => !expand.has(m.id)).length : 0;
   if (fold > 3) {
     const hide = cards.filter((c, i) => i > 0 && i < list.length - 2 && !expand.has(list[i].id)); hide.forEach(c => c.hidden = true);
@@ -60,7 +60,7 @@ export async function showConv(el, row, view) {
 }
 
 const person = (p, own) => p.name && p.name !== p.email ? p.name : p.email;
-function card(m, openNow) {
+function card(m, openNow, n) {
   const c = h('article.msg');
   const draw = async open => {
     c.classList.toggle('openm', open);
@@ -71,7 +71,7 @@ function card(m, openNow) {
     let d; try { d = await getMsg(m.id); } catch (e) { return oops(e); }
     const vis = d.to.filter(p => p.type !== 'bcc'), own = new Set(S.boot.accounts.map(a => a.email.toLowerCase()));
     const names = vis.map(p => own.has(p.email.toLowerCase()) ? 'me' : person(p));
-    const det = h('div.det', { hidden: true }, [['From', [d.from]], ['To', d.to.filter(p => p.type === 'to')], ['Cc', d.to.filter(p => p.type === 'cc')], ['Bcc', d.to.filter(p => p.type === 'bcc')]].filter(x => x[1].length).map(([k, v]) => h('div', {}, h('span', {}, k), h('span', {}, v.map(p => p.name && p.email && p.name !== p.email ? `${p.name} <${p.email}>` : p.email || p.name).join(', ')))), h('div', {}, h('span', {}, 'Date'), h('span', {}, whenLong(d.date))));
+    const det = h('div.det', { hidden: true }, [['From', [d.from]], ['To', d.to.filter(p => p.type === 'to')], ['Cc', d.to.filter(p => p.type === 'cc')], ['Bcc', d.to.filter(p => p.type === 'bcc')]].filter(x => x[1].length).map(([k, v]) => h('div', {}, h('span', {}, k), h('span', {}, v.map(p => p.name && p.email && p.name !== p.email ? `${p.name} <${p.email}>` : p.email || p.name).join(', ')))), h('div', {}, h('span', {}, 'Date'), h('span', {}, whenLong(d.date))), folder(m.folder) && h('div', {}, h('span', {}, 'In'), h('span', {}, folder(m.folder).name + (n > 1 ? `, listed as one line with ${n - 1} other ${n === 2 ? 'message' : 'messages'} of this conversation` : ''))));
     const files = d.files.filter(f => !f.inline), pics = S.set.images === 'always' || S.set.trusted.includes(d.from.email.toLowerCase());
     const frame = h('iframe', { title: 'Message content', sandbox: 'allow-same-origin allow-popups allow-popups-to-escape-sandbox', src: `api/msg/${m.id}/html${pics ? '?images=1' : ''}` });
     fit(frame);

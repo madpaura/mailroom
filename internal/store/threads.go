@@ -11,6 +11,10 @@ import (
 // with the same subject belong together. People answer an old message to write
 // about something new, and some senders repeat one id in everything they send;
 // without the subject such mail would hide behind an unrelated newer message.
+//
+// Mail that arrives from the user's own address stands alone. It is a note to
+// self or comes from a system that writes in the user's name, such as approval
+// requests, and those reuse subjects and ids for things that must each be seen.
 
 var answerMark = regexp.MustCompile(`(?i)^\s*(?:(?:re|fw|fwd|aw|wg|sv|vs|tr|rv|res|enc|antw|odp|ynt|回复|答复|转发)\s*(?:\[\d+\]|\(\d+\))?\s*[::]|\[(?:ext|external|external email|extern)\]|\(external\)|external\s*:)`)
 
@@ -97,26 +101,36 @@ func thread(tx *sql.Tx, id int64, subject string, keys []int64) (int64, error) {
 // different subjects. It works in small steps next to everything else and
 // carries on where it stopped. It says whether anything has changed.
 func (s *Store) SplitThreads() (bool, error) {
-	if s.Setting("threads") == "2" {
+	if s.Setting("threads") == "3" {
 		return false, nil
 	}
+	own := map[string]bool{}
+	if as, err := s.r.Query(`SELECT ifnull(json_extract(config,'$.email'),'') FROM accounts`); err == nil {
+		for as.Next() {
+			var e string
+			as.Scan(&e)
+			own[strings.ToLower(e)] = e != ""
+		}
+		as.Close()
+	}
 	var mixed []int64
-	rs, err := s.r.Query(`SELECT conv,subject FROM messages WHERE conv IN (SELECT conv FROM messages GROUP BY conv HAVING count(*)>1) ORDER BY conv`)
+	rs, err := s.r.Query(`SELECT conv,subject,folder,from_email FROM messages WHERE conv IN (SELECT conv FROM messages GROUP BY conv HAVING count(*)>1) ORDER BY conv`)
 	if err != nil {
 		return false, err
 	}
 	last, first := int64(0), ""
 	for rs.Next() {
-		var conv int64
-		var subject string
-		if err := rs.Scan(&conv, &subject); err != nil {
+		var conv, folder int64
+		var subject, from string
+		if err := rs.Scan(&conv, &subject, &folder, &from); err != nil {
 			rs.Close()
 			return false, err
 		}
 		subject = SubjectKey(subject)
 		if conv != last {
 			last, first = conv, subject
-		} else if subject != first && (len(mixed) == 0 || mixed[len(mixed)-1] != conv) {
+		}
+		if (subject != first || folder == Inbox && own[strings.ToLower(from)]) && (len(mixed) == 0 || mixed[len(mixed)-1] != conv) {
 			mixed = append(mixed, conv)
 		}
 	}
@@ -128,7 +142,7 @@ func (s *Store) SplitThreads() (bool, error) {
 	for l := mixed; len(l) > 0; l = l[min(step, len(l)):] {
 		if err := s.Tx(func(tx *sql.Tx) error {
 			for _, conv := range l[:min(step, len(l))] {
-				if err := split(tx, conv); err != nil {
+				if err := split(tx, conv, own); err != nil {
 					return err
 				}
 			}
@@ -137,11 +151,11 @@ func (s *Store) SplitThreads() (bool, error) {
 			return true, err
 		}
 	}
-	return len(mixed) > 0, s.SetSetting("threads", "2")
+	return len(mixed) > 0, s.SetSetting("threads", "3")
 }
 
-func split(tx *sql.Tx, conv int64) error {
-	rs, err := tx.Query(`SELECT m.id,m.subject,b.message_id,b.refs FROM messages m LEFT JOIN bodies b ON b.id=m.id WHERE m.conv=? ORDER BY m.id`, conv)
+func split(tx *sql.Tx, conv int64, mine map[string]bool) error {
+	rs, err := tx.Query(`SELECT m.id,m.subject,m.folder,m.from_email,b.message_id,b.refs FROM messages m LEFT JOIN bodies b ON b.id=m.id WHERE m.conv=? ORDER BY m.id`, conv)
 	if err != nil {
 		return err
 	}
@@ -149,21 +163,26 @@ func split(tx *sql.Tx, conv int64) error {
 		subject string
 		ids     []int64
 		keys    []int64
+		alone   bool
 	}
 	var groups []*group
 	by := map[string]*group{}
 	var stays *group
 	for rs.Next() {
-		var id int64
-		var subject string
+		var id, folder int64
+		var subject, from string
 		var own, refs sql.NullString
-		if err := rs.Scan(&id, &subject, &own, &refs); err != nil {
+		if err := rs.Scan(&id, &subject, &folder, &from, &own, &refs); err != nil {
 			rs.Close()
 			return err
 		}
 		subject = SubjectKey(subject)
+		alone := folder == Inbox && mine[strings.ToLower(from)]
 		g := by[subject]
-		if g == nil {
+		if alone {
+			g = &group{subject: subject, alone: true}
+			groups = append(groups, g)
+		} else if g == nil {
 			g = &group{subject: subject}
 			by[subject], groups = g, append(groups, g)
 		}
@@ -180,6 +199,15 @@ func split(tx *sql.Tx, conv int64) error {
 	if stays == nil {
 		stays = groups[0]
 	}
+	for _, g := range groups { // nothing may lead to a message that stands alone
+		for _, k := range g.keys {
+			if g.alone {
+				if _, err := tx.Exec(`DELETE FROM threads WHERE ref IN (?,?)`, k, withSubject(k, g.subject)); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	for _, g := range groups {
 		c := conv
 		if g != stays {
@@ -194,6 +222,9 @@ func split(tx *sql.Tx, conv int64) error {
 					return err
 				}
 			}
+		}
+		if g.alone {
+			continue
 		}
 		done := map[int64]bool{}
 		for _, k := range g.keys {
