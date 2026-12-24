@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"sync"
@@ -91,7 +92,19 @@ func (a *App) Start() {
 	go a.syncLoop()
 	go a.sendLoop()
 	go a.importLoop()
-	go a.S.Warm()
+	go func() {
+		t := time.Now()
+		changed, err := a.S.SplitThreads()
+		if err != nil {
+			log.Print("conversations could not be sorted out: ", err)
+		} else if changed {
+			log.Printf("sorted out old conversations in %v", time.Since(t).Round(time.Millisecond))
+		}
+		if changed {
+			a.Event("mail", nil)
+		}
+		a.S.Warm()
+	}()
 	go a.backupLoop()
 	go a.laterLoop()
 	go a.alarmLoop()

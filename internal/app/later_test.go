@@ -81,11 +81,11 @@ func TestSnoozeAndReminders(t *testing.T) {
 	}
 	// a reply wakes the conversation
 	snooze(old, day)
-	raw := func(from, extra string) []byte {
-		return []byte("From: " + from + "\r\nTo: me@x.y\r\nSubject: Re\r\nMessage-ID: <" + from + extra + ">\r\nIn-Reply-To: <old@x>\r\nReferences: <old@x> <mine@x>\r\n" + extra + "\r\nhi\r\n")
+	raw := func(from, to, extra string) []byte {
+		return []byte("From: " + from + "\r\nTo: me@x.y\r\nSubject: Re\r\nMessage-ID: <" + from + extra + ">\r\nIn-Reply-To: <" + to + ">\r\nReferences: <old@x> <mine@x>\r\n" + extra + "\r\nhi\r\n")
 	}
 	ac := &Account{ID: 1, Email: "me@x.y"}
-	if _, err := a.receive(ac, "u1", raw("bob@x.y", ""), nil, false); err != nil {
+	if _, err := a.receive(ac, "u1", raw("bob@x.y", "old@x", ""), nil, false); err != nil {
 		t.Fatal(err)
 	}
 	if got := list("8", 10); got != "" {
@@ -102,7 +102,7 @@ func TestSnoozeAndReminders(t *testing.T) {
 		return
 	}
 	remind()
-	a.receive(ac, "u2", raw("bob@x.y", "Auto-Submitted: auto-replied\r\n"), nil, false)
+	a.receive(ac, "u2", raw("bob@x.y", "mine@x", "Auto-Submitted: auto-replied\r\n"), nil, false)
 	if waiting() != 1 {
 		t.Error("an automatic answer ended the wait")
 	}
@@ -111,7 +111,7 @@ func TestSnoozeAndReminders(t *testing.T) {
 	if waiting() != 10 || !strings.HasPrefix(list("1", 10), "question*") {
 		t.Error(waiting(), list("1", 10))
 	}
-	a.receive(ac, "u3", raw("carl@x.y", ""), nil, false)
+	a.receive(ac, "u3", raw("carl@x.y", "mine@x", ""), nil, false)
 	if waiting() != 0 {
 		t.Error("a reply did not end the reminder")
 	}

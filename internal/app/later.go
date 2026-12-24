@@ -182,17 +182,28 @@ func (a *App) answered(tx *sql.Tx, in *store.Incoming, m *mimex.Mail) error {
 	if automatic(m) { // an out-of-office note is not an answer
 		return nil
 	}
-	if _, _, err := unsnooze(tx, `m.conv=?`, conv); err != nil {
-		return err
-	}
-	for _, ac := range a.accounts(tx) {
-		if strings.EqualFold(ac.Email, in.From.Email) {
-			return nil
+	convs := []int64{conv}
+	if in.InReplyTo != "" { // with a new subject it starts a conversation, but it is an answer all the same
+		var c int64
+		if tx.QueryRow(`SELECT conv FROM messages WHERE mid=?`, store.Hash(store.NormID(in.InReplyTo))).Scan(&c) == nil && c != conv {
+			convs = append(convs, c)
 		}
 	}
-	for _, q := range []string{`DELETE FROM followup WHERE msg IN (SELECT id FROM messages WHERE conv=?)`, `DELETE FROM pinned WHERE why='noreply' AND msg IN (SELECT id FROM messages WHERE conv=?)`} {
-		if _, err := tx.Exec(q, conv); err != nil {
+	mine := false
+	for _, ac := range a.accounts(tx) {
+		mine = mine || strings.EqualFold(ac.Email, in.From.Email)
+	}
+	for _, c := range convs {
+		if _, _, err := unsnooze(tx, `m.conv=?`, c); err != nil {
 			return err
+		}
+		if mine {
+			continue
+		}
+		for _, q := range []string{`DELETE FROM followup WHERE msg IN (SELECT id FROM messages WHERE conv=?)`, `DELETE FROM pinned WHERE why='noreply' AND msg IN (SELECT id FROM messages WHERE conv=?)`} {
+			if _, err := tx.Exec(q, c); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

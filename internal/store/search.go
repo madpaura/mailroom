@@ -12,29 +12,30 @@ import (
 // Row is one line in a message list. With conversations on, it stands for the
 // newest message and Count says how many messages the conversation has.
 type Row struct {
-	ID         int64   `json:"id"`
-	Folder     int64   `json:"folder"`
-	Conv       int64   `json:"conv"`
-	Date       int64   `json:"date"`
-	Unread     bool    `json:"unread"`
-	Starred    bool    `json:"starred"`
-	Replied    bool    `json:"replied,omitempty"`
-	Forwarded  bool    `json:"forwarded,omitempty"`
-	Importance int     `json:"importance"`
-	Size       int64   `json:"size"`
-	Files      int     `json:"files"`
-	Account    int64   `json:"account"`
-	Subject    string  `json:"subject"`
-	FromName   string  `json:"fromName"`
-	FromEmail  string  `json:"fromEmail"`
-	To         string  `json:"to"`
-	Snippet    string  `json:"snippet"`
-	Count      int     `json:"count"`
-	Labels     []int64 `json:"labels,omitempty"`
-	Error      string  `json:"error,omitempty"`
-	At         int64   `json:"at,omitempty"`     // when it comes back, leaves, or came back
-	Pin        string  `json:"pin,omitempty"`    // why it is listed at that time: snoozed or noreply
-	InFile     string  `json:"inFile,omitempty"` // the attachment a search hit was found in
+	ID         int64    `json:"id"`
+	Folder     int64    `json:"folder"`
+	Conv       int64    `json:"conv"`
+	Date       int64    `json:"date"`
+	Unread     bool     `json:"unread"`
+	Starred    bool     `json:"starred"`
+	Replied    bool     `json:"replied,omitempty"`
+	Forwarded  bool     `json:"forwarded,omitempty"`
+	Importance int      `json:"importance"`
+	Size       int64    `json:"size"`
+	Files      int      `json:"files"`
+	Account    int64    `json:"account"`
+	Subject    string   `json:"subject"`
+	FromName   string   `json:"fromName"`
+	FromEmail  string   `json:"fromEmail"`
+	To         string   `json:"to"`
+	Snippet    string   `json:"snippet"`
+	Count      int      `json:"count"`
+	People     []Person `json:"people,omitempty"` // who wrote in the conversation, latest first
+	Labels     []int64  `json:"labels,omitempty"`
+	Error      string   `json:"error,omitempty"`
+	At         int64    `json:"at,omitempty"`     // when it comes back, leaves, or came back
+	Pin        string   `json:"pin,omitempty"`    // why it is listed at that time: snoozed or noreply
+	InFile     string   `json:"inFile,omitempty"` // the attachment a search hit was found in
 }
 
 const cols = `m.id,m.folder,m.conv,m.unread,m.starred,m.replied,m.forwarded,m.importance,m.size,m.files,m.account,m.subject,m.from_name,m.from_email,m.to_line,m.snippet`
@@ -356,6 +357,16 @@ func (s *Store) decorate(rows []Row, group bool) error {
 				r.Count, r.Unread, r.Starred, r.Files = n, un == 1, st == 1, files
 			}
 			if r.Count > 1 {
+				ps, err := s.r.Query(`SELECT from_name,from_email FROM messages WHERE conv=? AND folder NOT IN (6,7,2,4) GROUP BY lower(from_email) ORDER BY max(id) DESC LIMIT 5`, r.Conv)
+				if err != nil {
+					return err
+				}
+				for ps.Next() {
+					var p Person
+					ps.Scan(&p.Name, &p.Email)
+					r.People = append(r.People, p)
+				}
+				ps.Close()
 				scope, arg = "msg IN (SELECT id FROM messages WHERE conv=?)", r.Conv
 			}
 		}
@@ -472,6 +483,9 @@ func (s *Store) pins(folder int64, filter string, group bool) ([]Row, error) {
 		where = " AND m.files>0"
 	case "starred":
 		where = " AND m.starred=1"
+	}
+	if group { // whatever came after that puts the conversation where it belongs
+		where += " AND NOT EXISTS (SELECT 1 FROM messages n WHERE n.conv=m.conv AND n.folder=p.folder AND n.id>=(p.at+1)<<20)"
 	}
 	rs, err := s.r.Query(`SELECT `+cols+` FROM pinned p JOIN messages m ON m.id=p.msg WHERE p.folder=?`+where+` ORDER BY p.at DESC, m.id DESC`, folder)
 	if err != nil {

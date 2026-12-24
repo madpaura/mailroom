@@ -124,6 +124,11 @@ Reminders come as alerts on the devices you turned on under Settings, Alerts and
 - **Templates**: the page button at the bottom of a message inserts a saved text or saves what you wrote as a new one. `{name}` in a template becomes the first name of the person you write to. Settings, Templates lists them all.
 - **Out of office**: under Settings, Out of office, set the first and last day and the text. Each sender gets the reply at most once a week. Mailing lists, newsletters, spam, other automatic mail and mail that does not name your address in To or Cc get none, so no loops can start. Replies go out when Mailroom fetches mail, so the computer it runs on has to stay on.
 
+## Conversations and favourites
+
+- The Inbox shows one line per conversation, at the date of its newest message. A message only joins a conversation when it answers one with the same subject. To see every message on its own line, turn off Settings, General, "Group mail into conversations".
+- **Favourites**: search for something, then press Pin above the results. The search stays in the menu on the left, under Favourites, and always shows the current matches.
+
 ## Snooze, send later and reply reminders
 
 - **Snooze** (clock button, or `b`) takes a conversation out of the Inbox until the time you pick. Then it is back on top, unread, with an alert. A reply brings it back earlier. Until then it is in the Snoozed folder.

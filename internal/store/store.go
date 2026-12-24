@@ -371,44 +371,9 @@ func (s *Store) Insert(tx *sql.Tx, m *Incoming) error {
 		m.ID++
 	}
 
-	// Threading: every id this message mentions points at one conversation.
-	var keys []int64
-	if m.ConvKey != "" {
-		keys = append(keys, Hash("ci:"+m.ConvKey))
-	}
-	if mid != "" {
-		keys = append(keys, Hash(mid))
-	}
-	refs := strings.FieldsFunc(m.Refs+" "+m.InReplyTo, func(r rune) bool { return r <= ' ' || r == ',' || r == '<' || r == '>' })
-	if len(refs) > 40 {
-		refs = append(refs[:5:5], refs[len(refs)-35:]...)
-	}
-	for _, r := range refs {
-		if strings.Contains(r, "@") {
-			keys = append(keys, Hash(NormID(r)))
-		}
-	}
-	conv := int64(0)
-	for _, k := range keys {
-		var c int64
-		if tx.QueryRow(`SELECT conv FROM threads WHERE ref=?`, k).Scan(&c) == nil {
-			if conv == 0 {
-				conv = c
-			} else if c != conv {
-				if _, err := tx.Exec(`UPDATE messages SET conv=? WHERE conv=?`, conv, c); err != nil {
-					return err
-				}
-				tx.Exec(`UPDATE threads SET conv=? WHERE ref=?`, conv, k)
-			}
-		}
-	}
-	if conv == 0 {
-		conv = m.ID
-	}
-	for _, k := range keys {
-		if _, err := tx.Exec(`INSERT OR IGNORE INTO threads VALUES(?,?)`, k, conv); err != nil {
-			return err
-		}
+	conv, err := thread(tx, m.ID, m.Subject, threadKeys(m.ConvKey, mid, m.Refs+" "+m.InReplyTo))
+	if err != nil {
+		return err
 	}
 
 	if m.Plain == "" {
@@ -421,7 +386,7 @@ func (s *Store) Insert(tx *sql.Tx, m *Incoming) error {
 			names = append(names, f.Name)
 		}
 	}
-	_, err := tx.Exec(`INSERT INTO messages(id,folder,conv,mid,dedupe,unread,starred,replied,forwarded,importance,size,files,account,subject,from_name,from_email,to_line,snippet)
+	_, err = tx.Exec(`INSERT INTO messages(id,folder,conv,mid,dedupe,unread,starred,replied,forwarded,importance,size,files,account,subject,from_name,from_email,to_line,snippet)
 		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		m.ID, m.Folder, conv, Hash(mid), dd, m.Unread, m.Starred, m.Replied, m.Forwarded, m.Importance, m.Size, m.FileCount(), m.Account,
 		m.Subject, m.From.Name, m.From.Email, m.ToLine(), Snippet(m.Plain, 180))

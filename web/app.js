@@ -8,7 +8,7 @@ import { planner, plannerChanged, plannerKey, editTask, editWith } from './calen
 import { openSettings, jobsChanged, backupChanged, filesChanged } from './settings.js';
 
 export const S = { boot: null, view: '1', filter: '', q: '', rows: [], next: 0, terms: [], sel: new Set(), all: false, cur: 0, open: 0, focus: -1, set: {} };
-const DEF = { group: true, files: true, pane: 'right', density: 'cozy', theme: 'auto', images: 'ask', undo: 10, trusted: [], closed: [], font: 'Plus Jakarta Sans', bg: '', glass: 25, soften: 0 };
+const DEF = { group: true, files: true, pane: 'right', density: 'cozy', theme: 'auto', images: 'ask', undo: 10, trusted: [], closed: [], searches: [], font: 'Plus Jakarta Sans', bg: '', glass: 25, soften: 0 };
 export const PICTURES = { mist: 'Misty hills', aurora: 'Aurora', dunes: 'Dunes', dusk: 'Dusk', pines: 'Pines', silk: 'Silk' };
 export const BLENDS = { dawn: 'linear-gradient(135deg,#ffd9c0,#f4b6d2 45%,#a9c1f5)', lagoon: 'linear-gradient(135deg,#b8f0e0,#7cc4ea 55%,#7f8fe8)', meadow: 'linear-gradient(135deg,#f3f7c6,#a8dcae 55%,#5fb3a4)', plum: 'linear-gradient(135deg,#33206b,#8a3f8f 55%,#f08a7c)', night: 'linear-gradient(135deg,#0c1330,#23386e 55%,#3f7f96)', slate: 'linear-gradient(135deg,#dfe5ec,#aab7c6)' };
 // backdrop turns the saved choice into CSS: a colour, blend:name, pic:name, or own:version for an uploaded picture.
@@ -156,6 +156,8 @@ export function drawNav() {
   fill(el.nav, 
     h('button.new', { type: 'button', onclick: () => compose() }, icon('pen'), h('span', {}, 'Compose')),
     ...[item(by('inbox'), 0), virt('starred'), by('snoozed').total ? item(by('snoozed'), 0) : [], virt('unread'), item(by('drafts'), 0), item(by('sent'), 0), by('outbox').total ? item(by('outbox'), 0) : [], item(by('archive'), 0), virt('all'), item(by('spam'), 0), item(by('trash'), 0)].flat(9),
+    S.set.searches.length > 0 && [h('div.nh', {}, h('span.grow', {}, 'Favourites')), S.set.searches.map(f => h('a.nv', { href: '#/search/' + encodeURIComponent(f.q), 'data-v': 'fav:' + f.q, title: f.q, oncontextmenu: e => { e.preventDefault(); favMenu({ x: e.clientX, y: e.clientY }, f); } },
+      h('span.tw'), icon('search'), h('span.grow', {}, f.name), btn('more', 'Options for ' + f.name, e => { e.preventDefault(); e.stopPropagation(); favMenu(e.currentTarget, f); })))].flat(),
     h('div.nh', {}, h('span.grow', {}, 'Planner')), ...Object.keys(PLAN).map(v => h('a.nv' + (v === 'tasks' && b.tasksDue ? '.has' : ''), { href: '#/' + v, 'data-v': v }, h('span.tw'), icon(PLAN[v][1]), h('span.grow', {}, PLAN[v][0]), v === 'tasks' && b.tasksDue > 0 && h('b', { title: 'Due today or overdue' }, num(b.tasksDue)))),
     h('div.nh', {}, h('span.grow', {}, 'Folders'), btn('plus', 'New folder', () => newFolder(0))),
     ...custom.map(f => item(f, 0)).flat(9), !custom.length && h('p.nn', {}, 'Create folders to organize your mail.'),
@@ -173,8 +175,22 @@ export function drawNav() {
   const un = by('inbox').unread;
   document.title = (un ? `(${num(un)}) ` : '') + title() + ' · Mailroom';
 }
-const markNav = () => el.nav.querySelectorAll('.nv').forEach(a => { const on = !S.q && a.dataset.v === S.view; a.classList.toggle('on', on); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
-export const title = () => S.q ? 'Search results' : (VIRTUAL[S.view] || PLAN[S.view])?.[0] || (S.view.startsWith('label:') ? S.boot.labels.find(l => 'label:' + l.id === S.view)?.name : folder(S.view)?.name) || 'Mail';
+const markNav = () => el.nav.querySelectorAll('.nv').forEach(a => { const on = a.dataset.v === (S.q ? 'fav:' + S.q : S.view); a.classList.toggle('on', on); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
+export const title = () => S.q ? fav(S.q)?.name || 'Search results' : (VIRTUAL[S.view] || PLAN[S.view])?.[0] || (S.view.startsWith('label:') ? S.boot.labels.find(l => 'label:' + l.id === S.view)?.name : folder(S.view)?.name) || 'Mail';
+// Favourites are searches kept in the menu.
+const fav = q => S.set.searches.find(f => f.q === q);
+const setFavs = async l => { await saveSettings({ searches: l }); drawNav(); drawBar(); };
+async function pin(q) {
+  if (fav(q)) { const was = S.set.searches; await setFavs(was.filter(f => f.q !== q)); return toast('Removed from favourites.', 'Undo', () => setFavs(was)); }
+  const name = await ask('Name this favourite', q, 'Pin'); if (!name) return;
+  await setFavs([...S.set.searches, { name, q }]); toast('Pinned in the menu on the left.');
+}
+function favMenu(at, f) {
+  const l = S.set.searches, i = l.indexOf(f), swap = d => { const n = [...l]; n[i] = l[i + d]; n[i + d] = f; setFavs(n); };
+  menu(at, [{ text: 'Rename', icon: 'pen', run: async () => { const name = await ask('Rename favourite', f.name); if (name) setFavs(S.set.searches.map(x => x.q === f.q ? { ...x, name } : x)); } },
+    i > 0 && { text: 'Move up', icon: 'up', run: () => swap(-1) }, i < l.length - 1 && { text: 'Move down', icon: 'down', run: () => swap(1) },
+    { text: 'Create a rule from this…', icon: 'rule', run: () => ruleFrom(f.q) }, { text: 'Remove from favourites', icon: 'x', run: () => pin(f.q) }]);
+}
 export async function newFolder(parent) {
   const name = await ask(parent ? 'New folder in ' + folder(parent).name : 'New folder', '', 'Create');
   if (name) try { const r = await api('folder', { do: 'create', parent, name }); await refresh(); return r.id; } catch (e) { oops(e); }
@@ -218,8 +234,8 @@ async function fetchList(keep) {
     const r = await api(query(0));
     if (id !== req) return;
     if (keep && S.rows.length > r.rows.length && r.next) {
-      const ids = new Set(r.rows.map(x => x.conv)), last = r.next;
-      S.rows = [...r.rows, ...S.rows.filter(x => x.id < last && !ids.has(x.conv))];
+      const by = x => S.set.group ? x.conv : x.id, ids = new Set(r.rows.map(by)), last = r.next;
+      S.rows = [...r.rows, ...S.rows.filter(x => x.id < last && !ids.has(by(x)))];
     } else { S.rows = r.rows; S.next = r.next; }
     S.terms = r.terms || []; S.ms = r.ms;
   } catch (e) { if (id === req) oops(e); }
@@ -275,9 +291,16 @@ function nothing() {
   return h('div.none', {}, h('p', {}, S.q ? 'No mail matches this search.' : S.filter ? 'Nothing here matches the filter.' : 'Nothing in ' + title() + '.'),
     S.q && !/in:(anywhere|trash|spam)/.test(S.q) && h('button.btn', { type: 'button', onclick: () => { el.q.value = S.q + ' in:anywhere'; runSearch(); } }, 'Include Trash and Spam'));
 }
+// writers names everyone in a conversation, whoever wrote this message first.
+function writers(r) {
+  const own = new Set(S.boot.accounts.map(a => a.email.toLowerCase()));
+  const short = p => own.has(p.email.toLowerCase()) ? 'me' : !p.name || p.name.includes('@') ? p.email.split('@')[0] : (p.name.includes(',') ? p.name.split(',')[1] : p.name).trim().split(/\s+/)[0] || p.name;
+  const l = [{ name: r.fromName, email: r.fromEmail }, ...r.people.filter(p => p.email.toLowerCase() !== r.fromEmail.toLowerCase())];
+  return [...new Set(l.map(short))].join(', ');
+}
 function row(r) {
   const sent = r.folder === 3 || r.folder === 2 || r.folder === 4;
-  const who = sent ? 'To: ' + (r.to || '(no recipient)') : r.fromName || r.fromEmail || '(unknown)';
+  const who = sent ? 'To: ' + (r.to || '(no recipient)') : r.people?.length > 1 ? writers(r) : r.fromName || r.fromEmail || '(unknown)';
   const labels = (r.labels || []).map(id => S.boot.labels.find(l => l.id === id)).filter(Boolean);
   const stop = f => e => { e.stopPropagation(); f(e); };
   const e = h('div.row' + (r.unread ? '.un' : ''), { role: 'listitem', draggable: true },
@@ -357,7 +380,7 @@ function drawBar() {
     h('span.cnt', {}, S.all ? 'All selected' : num(n) + ' selected'),
     btn('archive', 'Archive', () => act('move', '5', ids())), btn('trash', S.view === '7' ? 'Delete for good' : 'Delete', () => del(ids())), btn('spam', S.view === '6' ? 'Not spam' : 'Report spam', () => act('move', S.view === '6' ? '1' : '6', ids())),
     btn(unread ? 'mailopen' : 'mail', unread ? 'Mark as read' : 'Mark as unread', () => act(unread ? 'read' : 'unread', '', ids())), sel.some(CANSNOOZE) && btn('clock', 'Snooze (b)', e => snoozeMenu(e.currentTarget, ids(), sel[0])), btn('folder', 'Move to', e => pickFolder(e.currentTarget, v => act('move', v, ids()))), btn('label', 'Label', e => pickLabel(e.currentTarget, has, (l, on) => act(on ? 'label' : 'unlabel', l, ids()))), btn('dl', 'Export to PST', () => exportMail(chosen(ids()))),
-  ] : [h('h1', {}, title()), h('span.cnt' + (S.q ? '' : '.tot'), {}, S.q ? (S.ms != null ? `${S.rows.length}${S.next ? '+' : ''} found in ${S.ms < 10 ? S.ms.toFixed(1) : Math.round(S.ms)} ms${S.boot.filesLeft > 20 ? ' · attachments still being read' : ''}` : '') : total), h('span.grow'), S.q && h('button.chip.mkrule', { type: 'button', title: 'Do this automatically with new mail like this', onclick: () => ruleFrom(S.q) }, icon('rule', 16), 'Create rule'),
+  ] : [h('h1', {}, title()), h('span.cnt' + (S.q ? '' : '.tot'), {}, S.q ? (S.ms != null ? `${S.rows.length}${S.next ? '+' : ''} found in ${S.ms < 10 ? S.ms.toFixed(1) : Math.round(S.ms)} ms${S.boot.filesLeft > 20 ? ' · attachments still being read' : ''}` : '') : total), h('span.grow'), S.q && h('button.chip.mkrule' + (fav(S.q) ? '.on' : ''), { type: 'button', 'aria-pressed': String(!!fav(S.q)), title: fav(S.q) ? 'Remove from favourites' : 'Keep this search in the menu', onclick: () => pin(S.q) }, icon('star', 16), h('span', {}, fav(S.q) ? 'Pinned' : 'Pin')), S.q && h('button.chip.mkrule', { type: 'button', title: 'Do this automatically with new mail like this', onclick: () => ruleFrom(S.q) }, icon('rule', 16), h('span', {}, 'Create rule')),
     S.q && S.rows.length > 0 && btn('dl', 'Export everything found to PST', () => exportMail({ all: true, q: S.q })),
     (S.view === '7' || S.view === '6') && !S.q && f.total > 0 && h('button.link', { type: 'button', onclick: () => empty(f) }, 'Empty ' + f.name),
     !S.q && ['', 'unread', 'files'].map(v => h('button.chip' + (S.filter === v ? '.on' : ''), { type: 'button', 'aria-pressed': String(S.filter === v), onclick: () => { S.filter = v; fetchList(); } }, { '': 'All', unread: 'Unread', files: 'Attachments' }[v]))])].flat().filter(Boolean));

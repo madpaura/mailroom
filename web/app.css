@@ -297,3 +297,5 @@ dialog>header{display:flex;align-items:center;padding:12px 12px 12px 22px;border
 .after { margin-top: 16px; }
 .awayf { margin-top: 14px; }
 .awayf .fld > input[type=date] { flex: none; width: 170px; }
+.mkrule.on svg { fill: currentColor; }
+.stack .mkrule + .mkrule span { display: none; }
