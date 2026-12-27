@@ -146,7 +146,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		w.Header().Set("ETag", `"`+s.Version+`"`)
 		w.Header().Set("Cache-Control", "no-cache")
-		if isFont(r.URL.Path) || strings.HasPrefix(r.URL.Path, "/bg/") {
+		if isFont(r.URL.Path) || strings.HasPrefix(r.URL.Path, "/bg/") || strings.HasPrefix(r.URL.Path, "/themes/") {
 			w.Header().Set("Cache-Control", "private, max-age=604800")
 		}
 		if r.URL.Path == "/app.webmanifest" {

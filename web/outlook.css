@@ -1,0 +1,142 @@
+/* The Outlook look: compact, square and flat, after Outlook on the web. The colours come from skins.js. */
+.fl { display: none; }
+[data-look=outlook] .i > path:not(.fl) { display: none; }
+[data-look=outlook] .i > .fl { display: inline; fill: currentColor; stroke: none; }
+[data-look=outlook] .st.on .i > path:not(.fl) { display: inline; }
+[data-look=outlook] .st.on .fl { display: none; }
+.rail, .ck .av { display: none; }
+
+[data-look=outlook] { font-size: 14px; line-height: 20px; --star: #c67a00; --mark: #fff100; --sh: 0 0 2px rgba(0, 0, 0, .12), 0 8px 16px rgba(0, 0, 0, .14); }
+[data-look=outlook][data-theme=dark] { --star: #f2c661; --mark: #6b5600; --sh: 0 0 2px rgba(0, 0, 0, .3), 0 8px 16px rgba(0, 0, 0, .4); }
+[data-look=outlook] :is(.ib, .btn, .chip, .link, .quickbar, .job, .menu, .quick, .sug, .file, .banner, .det, .stabs button, .new, .nv, .zone, .brw, .richbox, #toast, .item .ib) { border-radius: 4px; }
+[data-look=outlook] :is(input:not([type=checkbox]):not([type=color]):not([type=range]), select) { border-radius: 4px; }
+[data-look=outlook] .btn { padding: 5px 12px; font-weight: 600; }
+[data-look=outlook] .ib { width: 32px; height: 32px; }
+[data-look=outlook] dialog { border-radius: 8px; }
+[data-look=outlook] dialog > header h2 { font-size: 20px; line-height: 28px; }
+
+/* Top bar */
+[data-look=outlook] .top { height: 48px; padding: 0 8px; margin: 0; border: 0; border-radius: 0; background: var(--top); color: var(--ink); }
+[data-look=outlook] .top > .ib, [data-look=outlook] .top .right .ib { color: inherit; }
+[data-look=outlook] .top > .ib:hover, [data-look=outlook] .top .right .ib:hover { background: color-mix(in srgb, var(--ink) 14%, transparent); }
+[data-look=outlook] .top .right .ib.bad { background: var(--panel); color: var(--bad); }
+[data-look=outlook] .brand { font-size: 16px; font-weight: 600; letter-spacing: 0; width: 196px; }
+[data-look=outlook] .brand img { width: 24px; height: 24px; }
+[data-look=outlook] .find { height: 32px; border-radius: 4px; max-width: 520px; margin: 0 auto; padding: 0 2px 0 10px; background: var(--panel); border-color: color-mix(in srgb, var(--text) 18%, transparent); }
+[data-look=outlook] .find .ib { width: 28px; height: 28px; }
+[data-look=outlook] .find #q { font-size: 14px; }
+[data-look=outlook] .find .i-search { color: var(--acc); width: 16px; }
+[data-look=outlook] .quick { top: 36px; }
+[data-look=outlook] .top .right { margin-left: 0; }
+/* The drawing fades into the bar's colour at both ends, so the name and buttons stay easy to read. */
+[data-top~=art] .top { background: linear-gradient(90deg, var(--top) 170px, transparent 330px, transparent calc(100% - 260px), var(--top) calc(100% - 150px)), var(--art) center / auto 100% repeat-x var(--top); }
+[data-top~=art][data-theme=dark] .top { background: linear-gradient(90deg, var(--top) 170px, transparent 330px, transparent calc(100% - 260px), var(--top) calc(100% - 150px)), linear-gradient(rgba(0, 0, 0, .35), rgba(0, 0, 0, .35)), var(--art) center / auto 100% repeat-x var(--top); }
+[data-top~=picture] body { background: none; }
+[data-top~=picture] #bg { display: block; background: var(--art) center / cover no-repeat; }
+[data-top~=picture][data-theme=dark] #bg { background: linear-gradient(rgba(0, 0, 0, .5), rgba(0, 0, 0, .5)), var(--art) center / cover no-repeat; }
+[data-top~=light] :is(.top, .rail) { background: rgba(0, 0, 0, .5); }
+[data-top~=dark] :is(.top, .rail) { background: rgba(255, 255, 255, .62); }
+
+/* Panels */
+[data-look=outlook] .body { padding: 0 8px 8px 0; gap: 8px; }
+[data-top~=picture] .body { padding-top: 8px; }
+[data-look=outlook] .side { width: 228px; background-color: var(--panel); border: 0; border-radius: 8px; padding: 8px; box-shadow: 0 0 2px rgba(0, 0, 0, .12); }
+[data-look=outlook] main { background: none; border: 0; border-radius: 0; overflow: visible; }
+[data-look=outlook] :is(.list, .reader, .plan) { background-color: var(--panel); border-radius: 8px; overflow: hidden; box-shadow: 0 0 2px rgba(0, 0, 0, .12); }
+[data-look=outlook] .split .grip { width: 8px; margin: 0; }
+[data-look=outlook] .split .grip::after { background: none; inset: 0 3px; border-radius: 2px; }
+[data-look=outlook] .split .grip:hover::after { background: var(--acc); }
+[data-look=outlook].glass main.pane { background: none; }
+[data-look=outlook].glass .body { padding: 8px 8px 8px 0; gap: 8px; }
+
+/* Folders */
+[data-look=outlook] .new { background: var(--acc); color: var(--acct); padding: 6px 12px; width: 100%; justify-content: center; gap: 8px; margin: 0 0 8px; }
+[data-look=outlook] .new:hover { filter: brightness(1.1); box-shadow: none; }
+[data-look=outlook] .nv { gap: 8px; }
+[data-look=outlook] .nv .grow { font-weight: 400; }
+[data-look=outlook] .nv.on .grow, [data-look=outlook] .nv.has .grow { font-weight: 600; }
+[data-look=outlook] .nv b { color: var(--acc); font-weight: 600; }
+[data-look=outlook] .nv.on b { color: var(--softt); }
+[data-look=outlook] .nh { padding: 12px 0 2px 10px; font-size: 14px; color: var(--text); }
+
+/* Message list */
+[data-look=outlook] .list > .bar, [data-look=outlook] .rbar { height: 44px; }
+[data-look=outlook] .row, [data-look=outlook] .row.un { background: var(--panel); }
+[data-look=outlook] .row:hover { background: var(--hover); }
+[data-look=outlook] .row.sel, [data-look=outlook] .row.open { background: var(--soft); }
+[data-look=outlook].glass .row:not(.sel):not(.open):not(:hover) { background: none; }
+[data-look=outlook] .row.open:not(.un)::before { display: none; }
+[data-look=outlook] .row.un .who, [data-look=outlook] .row.un .sub, [data-look=outlook] .row.un time { font-weight: 600; }
+[data-look=outlook] .row.un .sub, [data-look=outlook] .row.un time { color: var(--acc); }
+[data-look=outlook] .row.un:is(.open, .sel) :is(.sub, time) { color: var(--softt); }
+[data-look=outlook] .row:is(.open, .sel) .who { color: var(--text); }
+[data-look=outlook] .row time { font-size: 12px; }
+[data-look=outlook] .stack .row { grid-template: "ck who mk time" 20px "ck txt txt st" 1fr / 50px minmax(0, 1fr) auto auto; padding: 8px 10px 0 4px; line-height: 20px; }
+[data-look=outlook] .stack .row .ck { width: 48px; height: auto; align-self: start; padding-top: 3px; position: relative; }
+[data-look=outlook] .stack .row .st { margin: 0; justify-self: end; height: 20px; width: 22px; }
+[data-look=outlook] .stack .row .st svg { width: 16px; height: 16px; }
+[data-look=outlook] .stack .row .ck .av { display: grid; }
+[data-look=outlook] .stack .row .ck > * { grid-area: 1 / 1; }
+[data-look=outlook] .stack .row .ck input { opacity: 0; }
+[data-look=outlook] .stack .row .ck input:is(:checked, :focus-visible) { opacity: 1; }
+[data-look=outlook] .stack .row .ck:has(input:is(:checked, :focus-visible)) .av { visibility: hidden; }
+@media (hover: hover) {
+  [data-look=outlook] .stack .row .ck:hover input { opacity: 1; }
+  [data-look=outlook] .stack .row .ck:hover .av { visibility: hidden; }
+  [data-look=outlook] .stack .row:not(:hover) .st:not(.on):not(:focus-visible) { opacity: 0; }
+}
+[data-look=outlook][data-density=compact] .stack .row { padding-top: 6px; }
+[data-look=outlook][data-density=roomy] .stack .row { padding-top: 13px; }
+[data-look=outlook] .stack .txt { line-height: 19px; }
+[data-look=outlook] .stack .sn { font-size: 13px; }
+
+/* Reading and writing */
+[data-look=outlook] .subj h2 { font-size: 20px; line-height: 28px; }
+[data-look=outlook] .conv { padding: 0 16px 40px; }
+[data-look=outlook] .subj { padding: 12px 4px; }
+[data-look=outlook] .cw { border-radius: 8px 8px 0 0; }
+[data-look=outlook] .cw.big { border-radius: 8px; }
+[data-look=outlook] .cw footer .btn { padding: 6px 20px; }
+[data-look=outlook] .cw footer .btn.primary:has(+ .caret) { border-radius: 4px 0 0 4px; }
+[data-look=outlook] .cw footer .btn.caret { border-radius: 0 4px 4px 0; padding: 6px 8px; }
+[data-look=outlook] .pc { border-radius: 4px; }
+
+/* The strip that switches between mail, calendar and tasks */
+@media (min-width: 760px) {
+  [data-look=outlook] .rail { display: flex; flex-direction: column; gap: 4px; width: 48px; flex: none; padding: 6px 4px; margin: 0 -4px 0 0; border-radius: 0 8px 8px 0; color: var(--dim); }
+  [data-top~=picture] .rail { color: var(--ink); }
+  [data-look=outlook] .rail a { height: 40px; display: grid; place-items: center; border-radius: 4px; position: relative; }
+  [data-look=outlook] .rail a:hover { background: color-mix(in srgb, var(--panel) 70%, transparent); color: var(--text); }
+  [data-look=outlook] .rail a.on { background: var(--panel); color: var(--acc); box-shadow: 0 0 2px rgba(0, 0, 0, .16); }
+  [data-look=outlook] .rail a.on::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 2px; background: var(--acc); }
+  [data-look=outlook] .rail a b { position: absolute; right: 3px; top: 3px; min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--acc); color: var(--acct); font-size: 10px; line-height: 16px; text-align: center; }
+  [data-look=outlook] .side .planner { display: none; }
+  [data-look=outlook] .nav-min .body { padding-left: 0; }
+}
+@media (max-width: 759px) {
+  [data-look=outlook] .top { height: 52px; padding: 0 4px; }
+  [data-look=outlook] .find { height: 38px; }
+  [data-look=outlook] .body, [data-look=outlook].glass .body { padding: 0; gap: 0; }
+  [data-look=outlook] .side { width: 276px; border-radius: 0; }
+  [data-look=outlook] :is(.list, .reader, .plan) { border-radius: 0; box-shadow: none; }
+  [data-top~=art] .top { background: var(--art) center / auto 100% repeat-x var(--top); }
+  [data-top~=art] .top > .ib, [data-top~=art] .top .right { background: var(--top); border-radius: 4px; }
+}
+
+/* Theme picker */
+dialog.drawer { margin: 0 0 0 auto; width: 380px; max-width: 100vw; height: 100vh; height: 100dvh; max-height: none; border-radius: 0; }
+dialog.drawer::backdrop { background: rgba(0, 0, 0, .14); }
+.themes h4 { margin: 18px 0 8px; font-size: 14px; font-weight: 600; }
+.modes { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.modes button { flex: 1; display: flex; gap: 6px; align-items: center; justify-content: center; padding: 7px 4px; }
+.modes button + button { border-left: 1px solid var(--line); }
+.modes button:hover { background: var(--hover); }
+.modes .on, .modes .on:hover { background: var(--soft); color: var(--softt); font-weight: 600; }
+.skins { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 12px 10px; align-items: start; }
+.skins button { font-size: 12px; line-height: 16px; text-align: center; }
+.skins span { display: grid; place-items: center; height: 52px; margin-bottom: 5px; border-radius: 6px; background: var(--c) center / cover no-repeat; box-shadow: inset 0 0 0 1px rgba(128, 128, 128, .35); }
+.skins button:hover span { box-shadow: 0 0 0 2px var(--line); }
+.skins .on span { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--acc); }
+.skins .on { font-weight: 600; }
+.skins svg { background: var(--acc); color: var(--acct); border-radius: 50%; padding: 2px; width: 20px; height: 20px; }
+.chips input:not([type=checkbox]):not([type=color]) { border: 0; background: none; }

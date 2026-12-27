@@ -16,6 +16,8 @@ Copyright 2014 The Nunito Project Authors (https://github.com/googlefonts/nunito
 Copyright 2019 The Lexend Project Authors (https://github.com/googlefonts/lexend)
 == sora
 Copyright 2019 The Sora Project Authors (https://github.com/sora-xor/sora-font)
+== selawik
+Copyright 2015 Microsoft Corporation (https://github.com/microsoft/Selawik), with Reserved Font Name Selawik. Selawik is a trademark of Microsoft Corporation.
 
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.

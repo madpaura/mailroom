@@ -1,7 +1,9 @@
 // Small helpers shared by every part of the interface.
+import { FLUENT } from './fluent.js';
 // The folder this page is served from: / or a sub-path such as /mail/.
 export const BASE = new URL('.', location.href).pathname;
 const P = {
+  theme: 'M12 4a8 8 0 1 0 0 16c1.500 0 2-1 1.500-2-.6-1.400.2-2.500 1.700-2.500H17a3 3 0 0 0 3-3C20 7.500 16.500 4 12 4zM8 12v.1M10 8.500v.1M14.500 8.500v.1',
   up: 'M7 14l5-5 5 5',
   pin: 'M12 21c-4-5-7-8-7-11.500a7 7 0 0 1 14 0c0 3.500-3 6.500-7 11.500zM12 7.500v4M10 9.500h4',
   bell: 'M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4', clock: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4.500l3 2', calendar: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4', phone: 'M7 3h10v18H7zM11 18h2',
@@ -24,6 +26,8 @@ export function icon(name, size = 20) {
   s.setAttribute('class', 'i i-' + name); s.setAttribute('aria-hidden', 'true');
   const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   p.setAttribute('d', P[name] || ''); s.append(p);
+  // Both drawings are there; the look decides in CSS which one shows.
+  const f = p.cloneNode(); f.setAttribute('d', FLUENT[name] || ''); f.setAttribute('transform', 'scale(1.2)'); f.setAttribute('class', 'fl'); s.append(f);
   return s;
 }
 const tidy = kids => kids.flat(9).filter(k => k != null && k !== false && k !== 0);
@@ -73,10 +77,10 @@ export const size = n => n < 1024 ? n + ' B' : n < 1048576 ? Math.round(n / 1024
 export const num = n => n.toLocaleString(loc);
 
 const hues = ['#1a73e8', '#188038', '#c5221f', '#b06000', '#8430ce', '#00796b', '#a50e5b', '#3c5a99', '#6b5b00', '#455a64'];
-export function avatar(name, email, sz = 36) {
+export function avatar(name, email, sz = 36, two) {
   const s = (name || email || '?').replace(/^['"(\s]+/, '');
   let x = 0; for (const c of (email || name || '')) x = (x * 31 + c.charCodeAt(0)) >>> 0;
-  return h('span.av', { style: { background: hues[x % hues.length], width: sz + 'px', height: sz + 'px', 'font-size': sz * .44 + 'px' }, 'aria-hidden': 'true' }, (s[0] || '?').toUpperCase());
+  return h('span.av', { style: { background: hues[x % hues.length], width: sz + 'px', height: sz + 'px', 'font-size': sz * .44 + 'px' }, 'aria-hidden': 'true' }, ((s[0] || '?') + (two && s.match(/^\S+ +(?:.* )?([\p{L}])\S*$/u)?.[1] || '')).toUpperCase());
 }
 
 export function toast(text, action, run, ms = 6000) {

@@ -108,7 +108,9 @@ To do the same with new mail automatically, press **Create rule** above the sear
 
 ## Appearance
 
-Settings, Appearance has the font, theme and background: a colour, one of the pictures that come with Mailroom, or your own. Transparency sets how much of it shows through. Your own picture is stored in the `data` folder.
+Press the palette in the top bar for themes. Colours, Pictures and Classic give Mailroom the look of Outlook on the web, in light or dark; Original look brings back Mailroom's own. The themes have the names Outlook uses, but the pictures are drawn for Mailroom.
+
+Settings, Appearance has the themes too, and the font and background: a colour, one of the pictures that come with Mailroom, or your own. Transparency sets how much of it shows through. Your own picture is stored in the `data` folder.
 
 The fonts are under the SIL Open Font License, see [THIRD-PARTY.md](THIRD-PARTY.md).
 

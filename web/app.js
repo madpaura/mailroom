@@ -5,10 +5,11 @@ import { compose, composeFrom, composeWith } from './composer.js';
 import { start as startAlerts, showNote, badge } from './alerts.js';
 import { pickTime, soon, soonIn } from './later.js';
 import { planner, plannerChanged, plannerKey, editTask, editWith } from './calendar.js';
+import { wear, openThemes } from './skins.js';
 import { openSettings, jobsChanged, backupChanged, filesChanged } from './settings.js';
 
 export const S = { boot: null, view: '1', filter: '', q: '', rows: [], next: 0, terms: [], sel: new Set(), all: false, cur: 0, open: 0, focus: -1, set: {} };
-const DEF = { group: true, files: true, pane: 'right', density: 'cozy', theme: 'auto', images: 'ask', undo: 10, trusted: [], closed: [], searches: [], font: 'Plus Jakarta Sans', bg: '', glass: 25, soften: 0 };
+const DEF = { group: true, files: true, pane: 'right', density: 'cozy', theme: 'auto', images: 'ask', undo: 10, trusted: [], closed: [], searches: [], font: 'Plus Jakarta Sans', bg: '', glass: 25, soften: 0, skin: '', was: {} };
 export const PICTURES = { mist: 'Misty hills', aurora: 'Aurora', dunes: 'Dunes', dusk: 'Dusk', pines: 'Pines', silk: 'Silk' };
 export const BLENDS = { dawn: 'linear-gradient(135deg,#ffd9c0,#f4b6d2 45%,#a9c1f5)', lagoon: 'linear-gradient(135deg,#b8f0e0,#7cc4ea 55%,#7f8fe8)', meadow: 'linear-gradient(135deg,#f3f7c6,#a8dcae 55%,#5fb3a4)', plum: 'linear-gradient(135deg,#33206b,#8a3f8f 55%,#f08a7c)', night: 'linear-gradient(135deg,#0c1330,#23386e 55%,#3f7f96)', slate: 'linear-gradient(135deg,#dfe5ec,#aab7c6)' };
 // backdrop turns the saved choice into CSS: a colour, blend:name, pic:name, or own:version for an uploaded picture.
@@ -31,16 +32,18 @@ async function load() {
   S.set = { ...DEF, ...S.boot.settings };
   look(); keepLook();
 }
-const keepLook = () => { const { theme, density, font, bg, glass, soften, pane } = S.set; localStorage.setItem('look', JSON.stringify({ theme, density, font, bg, glass, soften, pane })); };
+const keepLook = () => { const { theme, density, font, bg, glass, soften, pane, skin } = S.set; localStorage.setItem('look', JSON.stringify({ theme, density, font, bg, glass, soften, pane, skin })); };
+// Segoe UI is on Windows only. Elsewhere Selawik, which Microsoft made to the same measure, stands in (see fonts.css).
+export const fontStack = f => f === 'system' ? 'system-ui' : f === 'Segoe UI' ? 'Segoe' : `"${f}"`;
 export function look() {
   const dark = S.set.theme === 'dark' || (S.set.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   document.documentElement.dataset.density = S.set.density;
   const st = document.documentElement.style, pic = backdrop(S.set.bg);
-  st.setProperty('--font', S.set.font === 'system' ? 'system-ui' : `"${S.set.font}"`);
+  st.setProperty('--font', fontStack(S.set.font));
   document.documentElement.classList.toggle('glass', !!pic);
+  wear(S.set.skin, dark, !!pic);
   // The thinner the panels, the more the picture is toned down, so text stays readable on anything.
-  
   let bg = $('#bg'); if (!bg) { bg = h('div', { 'aria-hidden': 'true' }); bg.id = 'bg'; document.body.prepend(bg); }
   bake(bg, pic, dark);
   document.body.classList.toggle('split', split());
@@ -101,6 +104,7 @@ function shell() {
   el.q.id = 'q';
   el.quick = h('div.quick', { hidden: true });
   el.nav = h('nav.side', { 'aria-label': 'Folders' });
+  el.rail = h('nav.rail', { 'aria-label': 'Mail, calendar and tasks' });
   el.bar = h('div.bar');
   el.scroll = h('div.scroll', { tabindex: '-1' });
   el.space = h('div.space', { role: 'list' });
@@ -114,8 +118,8 @@ function shell() {
     h('header.top', {}, btn('menu', 'Folders', () => document.body.classList.toggle(innerWidth < 760 ? 'nav-open' : 'nav-min')),
       h('a.brand', { href: '#/f/1' }, h('img', { src: 'icon.svg', width: '30', height: '30', alt: '' }), h('span', {}, 'Mailroom')),
       h('form.find', { role: 'search', onsubmit: e => { e.preventDefault(); runSearch(); } }, icon('search'), el.q, btn('x', 'Clear search', clearSearch, 'clr'), btn('tune', 'Search options', advanced), el.quick),
-      h('div.right', {}, el.sync, btn('gear', 'Settings', () => openSettings()))),
-    h('div.body', {}, el.nav, h('div.shade', { onclick: () => document.body.classList.remove('nav-open') }), h('main', {}, el.list, el.grip, el.reader, el.plan)));
+      h('div.right', {}, el.sync, btn('theme', 'Themes', openThemes), btn('gear', 'Settings', () => openSettings()))),
+    h('div.body', {}, el.rail, el.nav, h('div.shade', { onclick: () => document.body.classList.remove('nav-open') }), h('main', {}, el.list, el.grip, el.reader, el.plan)));
   const w = localStorage.getItem('listw'); if (w) el.list.style.setProperty('--listw', w);
   el.grip.addEventListener('pointerdown', e => {
     el.grip.setPointerCapture(e.pointerId); document.body.classList.add('drag');
@@ -126,7 +130,7 @@ function shell() {
   });
   el.scroll.addEventListener('scroll', paint, { passive: true });
   new ResizeObserver(measure).observe(el.scroll);
-  [$('.top'), el.nav, $('main'), el.scroll].forEach(pane);
+  [$('.top'), el.nav, $('main'), el.reader, el.plan, el.scroll].forEach(pane);
   searchBox();
 }
 
@@ -158,12 +162,13 @@ export function drawNav() {
     ...[item(by('inbox'), 0), virt('starred'), by('snoozed').total ? item(by('snoozed'), 0) : [], virt('unread'), item(by('drafts'), 0), item(by('sent'), 0), by('outbox').total ? item(by('outbox'), 0) : [], item(by('archive'), 0), virt('all'), item(by('spam'), 0), item(by('trash'), 0)].flat(9),
     S.set.searches.length > 0 && [h('div.nh', {}, h('span.grow', {}, 'Favourites')), S.set.searches.map(f => h('a.nv', { href: '#/search/' + encodeURIComponent(f.q), 'data-v': 'fav:' + f.q, title: f.q, oncontextmenu: e => { e.preventDefault(); favMenu({ x: e.clientX, y: e.clientY }, f); } },
       h('span.tw'), icon('search'), h('span.grow', {}, f.name), btn('more', 'Options for ' + f.name, e => { e.preventDefault(); e.stopPropagation(); favMenu(e.currentTarget, f); })))].flat(),
-    h('div.nh', {}, h('span.grow', {}, 'Planner')), ...Object.keys(PLAN).map(v => h('a.nv' + (v === 'tasks' && b.tasksDue ? '.has' : ''), { href: '#/' + v, 'data-v': v }, h('span.tw'), icon(PLAN[v][1]), h('span.grow', {}, PLAN[v][0]), v === 'tasks' && b.tasksDue > 0 && h('b', { title: 'Due today or overdue' }, num(b.tasksDue)))),
+    h('div.nh.planner', {}, h('span.grow', {}, 'Planner')), ...Object.keys(PLAN).map(v => h('a.nv.planner' + (v === 'tasks' && b.tasksDue ? '.has' : ''), { href: '#/' + v, 'data-v': v }, h('span.tw'), icon(PLAN[v][1]), h('span.grow', {}, PLAN[v][0]), v === 'tasks' && b.tasksDue > 0 && h('b', { title: 'Due today or overdue' }, num(b.tasksDue)))),
     h('div.nh', {}, h('span.grow', {}, 'Folders'), btn('plus', 'New folder', () => newFolder(0))),
     ...custom.map(f => item(f, 0)).flat(9), !custom.length && h('p.nn', {}, 'Create folders to organize your mail.'),
     h('div.nh', {}, h('span.grow', {}, 'Labels'), btn('plus', 'New label', () => openSettings('labels'))),
     ...b.labels.map(l => h('a.nv', { href: '#/label/' + l.id, 'data-v': 'label:' + l.id }, h('span.tw'), h('span.dot', { style: { background: l.color } }), h('span.grow', {}, l.name))));
   el.nav.scrollTop = top;
+  fill(el.rail, [['mail', 'Mail', '#/f/1', 'mail'], ...Object.keys(PLAN).map(v => [v, PLAN[v][0], '#/' + v, PLAN[v][1]])].map(([v, name, href, ic]) => h('a', { href, title: name, 'aria-label': name, 'data-v': v }, icon(ic, 22), v === 'tasks' && b.tasksDue > 0 && h('b', { title: 'Due today or overdue' }, num(b.tasksDue)))));
   markNav();
   const job = b.jobs.find(j => j.state === 'running');
   if (job) el.nav.append(h('button.job', { type: 'button', onclick: () => openSettings('import') }, h('span', {}, 'Importing ' + job.name), h('progress', { max: job.total || 1, value: job.done }), h('small', {}, `${num(job.done)} of ${num(job.total)}`)));
@@ -175,7 +180,7 @@ export function drawNav() {
   const un = by('inbox').unread;
   document.title = (un ? `(${num(un)}) ` : '') + title() + ' · Mailroom';
 }
-const markNav = () => el.nav.querySelectorAll('.nv').forEach(a => { const on = a.dataset.v === (S.q ? 'fav:' + S.q : S.view); a.classList.toggle('on', on); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
+const markNav = () => { el.rail.querySelectorAll('a').forEach(a => a.classList.toggle('on', a.dataset.v === (planning() ? S.view : 'mail'))); el.nav.querySelectorAll('.nv').forEach(a => { const on = a.dataset.v === (S.q ? 'fav:' + S.q : S.view); a.classList.toggle('on', on); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); }); };
 export const title = () => S.q ? fav(S.q)?.name || 'Search results' : (VIRTUAL[S.view] || PLAN[S.view])?.[0] || (S.view.startsWith('label:') ? S.boot.labels.find(l => 'label:' + l.id === S.view)?.name : folder(S.view)?.name) || 'Mail';
 // Favourites are searches kept in the menu.
 const fav = q => S.set.searches.find(f => f.q === q);
@@ -304,7 +309,7 @@ function row(r) {
   const labels = (r.labels || []).map(id => S.boot.labels.find(l => l.id === id)).filter(Boolean);
   const stop = f => e => { e.stopPropagation(); f(e); };
   const e = h('div.row' + (r.unread ? '.un' : ''), { role: 'listitem', draggable: true },
-    h('label.ck', { onclick: e => e.stopPropagation() }, h('input', { type: 'checkbox', checked: S.sel.has(r.id), 'aria-label': 'Select ' + r.subject, onclick: e => { pick(r, e.shiftKey, e.target.checked); } })),
+    h('label.ck', { onclick: e => e.stopPropagation() }, avatar(...(sent ? [r.to, ''] : [r.fromName, r.fromEmail]), 32, true), h('input', { type: 'checkbox', checked: S.sel.has(r.id), 'aria-label': 'Select ' + r.subject, onclick: e => { pick(r, e.shiftKey, e.target.checked); } })),
     h('button.st' + (r.starred ? '.on' : ''), { type: 'button', 'aria-label': r.starred ? 'Remove star' : 'Add star', onclick: stop(() => act('star', r.starred ? '0' : '1', [r.id])) }, icon('star', 18)),
     h('span.who', {}, ...mark(who, S.terms), r.count > 1 && h('i', {}, ' ' + r.count)),
     h('span.txt', {}, waiting(r), r.error && h('span.err', {}, 'Not sent'), r.importance === 2 && h('span.imp', { title: 'High importance' }, '!'),

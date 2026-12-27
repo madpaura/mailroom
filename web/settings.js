@@ -2,7 +2,8 @@
 import { h, icon, btn, $, api, num, size, whenLong, toast, oops, dialog, sure, ask, fill, add as put } from './util.js';
 import { alerts } from './alerts.js';
 import { templates, away } from './texts.js';
-import { S, saveSettings, refresh, measure, folderPath, folder, KEYS, look, backdrop, exportMail, PICTURES, BLENDS } from './app.js';
+import { themes } from './skins.js';
+import { S, saveSettings, refresh, measure, folderPath, folder, KEYS, look, fontStack, backdrop, exportMail, PICTURES, BLENDS } from './app.js';
 
 const TABS = [['general', 'General', 'gear'], ['looks', 'Appearance', 'image'], ['accounts', 'Accounts', 'user'], ['rules', 'Rules', 'rule'], ['templates', 'Templates', 'drafts'], ['away', 'Out of office', 'moon'], ['alerts', 'Alerts and app', 'bell'], ['import', 'Import and export', 'upload'], ['backup', 'Backups', 'archive'], ['labels', 'Labels', 'label'], ['keys', 'Shortcuts', 'key']];
 let box, tab;
@@ -34,7 +35,7 @@ function general(el) {
 }
 const filesNote = () => { const n = S.boot.filesLeft; return h('span.fnote', {}, 'Finds words in PDF, Word, Excel, PowerPoint and text files.' + (n ? ` ${num(n)} ${n === 1 ? 'message' : 'messages'} still to read; this runs in the background.` : '')); };
 export const filesChanged = () => $('.fnote')?.replaceWith(filesNote());
-const FONTS = ['Plus Jakarta Sans', 'Outfit', 'Figtree', 'Manrope', 'Space Grotesk', 'Nunito', 'Lexend', 'Sora', 'system'];
+const FONTS = ['Segoe UI', 'Plus Jakarta Sans', 'Outfit', 'Figtree', 'Manrope', 'Space Grotesk', 'Nunito', 'Lexend', 'Sora', 'system'];
 const COLOURS = ['#dbe7ff', '#d9f2e6', '#ffe9d6', '#fbdde7', '#e7defa', '#1f2a44', '#173b3a', '#3a1f3d'];
 function looks(el) {
   const s = S.set, set = async p => { await saveSettings(p); measure(); again(); };
@@ -42,9 +43,9 @@ function looks(el) {
   const slide = (k, max, unit) => { const out = h('span.cnt', {}, s[k] + unit); return h('span.row2', {}, out, h('input', { type: 'range', min: '0', max: String(max), value: String(s[k]), 'aria-label': k === 'glass' ? 'Transparency' : 'Soften', oninput: e => { s[k] = +e.target.value; out.textContent = s[k] + unit; look(); }, onchange: () => saveSettings({}) })); };
   const custom = /^#/.test(s.bg) && !COLOURS.includes(s.bg), own = s.bg.startsWith('own:');
   put(el, h('h3', {}, 'Appearance'),
-    opt('Theme', '', pick(s.theme, [['auto', 'Match my system'], ['light', 'Light'], ['dark', 'Dark']], v => set({ theme: v }))),
+    themes(again),
     opt('List spacing', '', pick(s.density, [['compact', 'Compact'], ['cozy', 'Normal'], ['roomy', 'Roomy']], v => set({ density: v }))),
-    h('h4', {}, 'Font'), h('div.fonts', {}, FONTS.map(f => h('button' + (s.font === f ? '.on' : ''), { type: 'button', 'aria-pressed': String(s.font === f), style: { 'font-family': f === 'system' ? 'system-ui' : `"${f}"` }, onclick: () => set({ font: f }) }, h('b', {}, 'Aa'), f === 'system' ? 'System font' : f))),
+    h('h4', {}, 'Font'), h('div.fonts', {}, FONTS.map(f => h('button' + (s.font === f ? '.on' : ''), { type: 'button', 'aria-pressed': String(s.font === f), style: { 'font-family': fontStack(f) }, onclick: () => set({ font: f }) }, h('b', {}, 'Aa'), f === 'system' ? 'System font' : f))),
     h('h4', {}, 'Background picture'), h('div.tiles', {}, tile('', 'No background'), Object.entries(PICTURES).map(([k, n]) => tile('pic:' + k, n)), own && tile(s.bg, 'Your picture'),
       h('label', {}, h('input', { type: 'file', accept: 'image/*', 'aria-label': 'Use your own picture', onchange: e => ownPicture(e.target.files[0]).then(v => v && set({ bg: v })).catch(oops) }), own ? 'Replace…' : 'Your own…')),
     h('h4', {}, 'Background colour'), h('div.tiles', {}, Object.keys(BLENDS).map(k => tile('blend:' + k, k[0].toUpperCase() + k.slice(1))), COLOURS.map(c => tile(c, 'Colour ' + c)),
