@@ -133,6 +133,32 @@ Reminders come as alerts on the devices you turned on under Settings, Alerts and
 - The Inbox shows one line per conversation, at the date of its newest message. A message only joins a conversation when it answers one with the same subject. Mail you receive from your own address, such as approval requests sent in your name, always gets its own line. To see every message on its own line, turn off Settings, General, "Group mail into conversations".
 - **Favourites**: search for something, then press Pin above the results. The search stays in the menu on the left, under Favourites, and always shows the current matches.
 
+## AI assistant
+
+Press the sparkle button at the top, or `i`, and say what you want in plain words:
+
+- "Find the invoices from last month and label them Bills"
+- "From now on, move newsletters to a folder called News"
+- "Summarize this conversation", "Draft a reply that says Tuesday works"
+- "Which mail from this week still needs an answer?"
+- "Remind me if Ann has not answered by Friday", "Put this meeting in my calendar"
+
+It can search, read (attachments too), move, label, star, snooze and delete mail; manage folders, labels, rules, favourites and templates; write and change drafts; and look after calendar, tasks and the out-of-office reply. When you write a message, the sparkle button at the bottom writes a text from a few words or improves yours.
+
+**What it asks first.** It never sends by itself. A message goes out only when you press Send on the card that shows it, and only exactly as shown. It also asks before invitations and answers to them, rules, the out-of-office reply, anything that cannot be undone, and changes to more than 25 messages. Most smaller changes have an Undo. In Settings, AI assistant, you can have it ask before every change.
+
+**Choosing a model.** Settings, AI assistant, Add a model. There are presets for Claude, OpenAI, Gemini, Mistral, DeepSeek, Groq, OpenRouter, Ollama and LM Studio, and any other service with an OpenAI-compatible address works too. The model has to support tools; the Test button checks that. You can add several and switch between them in the panel.
+
+**Privacy.** Your question and the messages the assistant reads to answer it go to the service you choose. Nothing is sent to any service until you use the assistant. Keys are stored encrypted. Conversations are kept in memory only and are gone after a restart.
+
+**A model on your own computer.** With [Ollama](https://ollama.com) nothing leaves your computer. It needs two settings so that the container can reach it and so that it can remember enough. Run `sudo systemctl edit ollama.service`, add the lines below, then run `sudo systemctl restart ollama`:
+
+    [Service]
+    Environment="OLLAMA_HOST=0.0.0.0:11434"
+    Environment="OLLAMA_CONTEXT_LENGTH=32768"
+
+`0.0.0.0` also opens Ollama to your network, so block port 11434 from outside in your firewall. Small models often get tools wrong, so take the largest one your computer runs well.
+
 ## Snooze, send later and reply reminders
 
 - **Snooze** (clock button, or `b`) takes a conversation out of the Inbox until the time you pick. Then it is back on top, unread, with an alert. A reply brings it back earlier. Until then it is in the Snoozed folder.

@@ -4,6 +4,7 @@ import { S } from './app.js';
 import { editTemplate } from './texts.js';
 import { pickTime, WAITS, soonIn } from './later.js';
 import { openSettings } from './settings.js';
+import { ready } from './assistant.js';
 
 let dock;
 const live = new Set();
@@ -156,6 +157,39 @@ function window_(c, focus) {
     const saveAs = () => { const own = doc().body.cloneNode(true); own.querySelectorAll('.mr-sig').forEach(x => x.remove()); own.querySelectorAll(':scope > blockquote').forEach(x => { if (/:\s*$/.test(x.previousElementSibling?.textContent)) x.previousElementSibling.remove(); x.remove(); }); while (own.lastElementChild && !own.lastElementChild.textContent.trim() && !own.lastElementChild.querySelector('img') && own.children.length > 1) own.lastElementChild.remove(); if (!own.textContent.trim() && !own.querySelector('img')) return toast('Write the text first.'); editTemplate({ name: '', subject: c.replyTo ? '' : subj.value, html: own.innerHTML }); };
     menu(e.currentTarget, [...S.boot.templates.map(t => ({ text: t.name, icon: 'drafts', run: () => put(t) })), S.boot.templates.length > 0 && { sep: 1 }, { text: 'Save this text as template…', icon: 'plus', run: saveAs }, { text: 'Edit templates', icon: 'gear', run: () => openSettings('templates') }]);
   };
+  // Writing with AI: a new text from a few words, or changes to what is there. Ctrl+Z takes them back.
+  const body = () => { // what the user wrote, without signature and quoted mail
+    const d = doc(), r = d.createRange(); let end = null;
+    for (const x of d.body.children) if (x.matches('.mr-sig,blockquote,div[style*="border-top"]')) { end = x; break; }
+    if (end?.localName === 'blockquote' && /:\s*$/.test(end.previousElementSibling?.textContent)) end = end.previousElementSibling;
+    r.setStart(d.body, 0); end ? r.setEndBefore(end) : r.setEnd(d.body, d.body.childNodes.length);
+    return r;
+  };
+  const helper = e => {
+    const s = doc().getSelection(), some = s.rangeCount && !s.isCollapsed && s.toString().trim(), r = some ? s.getRangeAt(0).cloneRange() : body(), what = some ? 'the selection' : 'my text';
+    const has = !!r.toString().trim(), pics = !!r.cloneContents().querySelector('img,table');
+    const work = async (what, wish) => {
+      if (pics) return toast('Select only the text to change. Pictures and tables would get lost.');
+      const d = doc(), sel = d.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+      const text = sel.toString();
+      w.classList.add('sending'); state.textContent = 'Writing…';
+      try {
+        const a = await api('ai/write', { do: what, ask: wish, text, subject: subj.value, to: [...fields.to.list, ...fields.cc.list], replyTo: c.replyTo || 0, model: S.boot.ai.use });
+        frame.contentWindow.focus(); sel.removeAllRanges(); sel.addRange(r);
+        insert(a.html + (some ? '' : '<div><br></div>'));
+        if (a.subject && !subj.value.trim()) { subj.value = a.subject; head.textContent = a.subject; }
+        touch(); toast('Read it before you send it.', 'Undo', () => { frame.contentWindow.focus(); d.execCommand('undo'); touch(); }, 9000);
+      } catch (x) { state.textContent = ''; oops(x); }
+      w.classList.remove('sending');
+    };
+    const wish = () => {
+      const t = h('textarea', { rows: '4', 'aria-label': 'What to write', placeholder: has ? 'For example: Translate it into Hindi' : 'For example: Thank them, say Tuesday at 10 works, ask for the address' });
+      const d = dialog(has ? 'What should change?' : 'What should it say?', t, [{ text: 'Cancel' }, { text: has ? 'Change it' : 'Write it', primary: true, run: () => { if (!t.value.trim()) return false; work('', t.value.trim()); } }], 'small');
+      t.addEventListener('keydown', x => { if (x.key === 'Enter' && (x.ctrlKey || x.metaKey)) { x.preventDefault(); d.querySelector('.primary').click(); } });
+      t.focus();
+    };
+    menu(e.currentTarget, [{ text: has ? `Change ${what}…` : 'Write it for me…', icon: 'ai', run: wish }, ...(has ? [{ sep: 1 }, { head: 1, text: some ? 'Only the selection' : 'All of my text' }, ...[['improve', 'Improve wording'], ['fix', 'Correct mistakes'], ['shorter', 'Make shorter'], ['formal', 'More formal'], ['friendly', 'Friendlier']].map(([k, t]) => ({ text: t, run: () => work(k) }))] : [])]);
+  };
   const wait = h('button.chip.on', { type: 'button', title: 'Remind me if nobody replies', onclick: e => later(e) }), drawWait = () => { const x = WAITS.find(x => x[0] === c.remind); wait.hidden = !x; wait.replaceChildren(icon('clock', 14), ' No reply in ' + x?.[1]); };
   const later = e => pickTime(e.currentTarget, 'Send later', send, { send: true, ok: 'Schedule', more: [{ sep: 1 }, { head: 1, text: 'Remind me if nobody replies in' }, ...WAITS.map(([s, n]) => ({ text: n, icon: 'bell', checked: c.remind === s, run: () => { c.remind = c.remind === s ? 0 : s; drawWait(); touch(); } }))] });
   drawWait();
@@ -163,7 +197,7 @@ function window_(c, focus) {
   const imp = btn('important', 'High importance', () => { c.important = !c.important; imp.classList.toggle('on', c.important); touch(); }); imp.classList.toggle('on', !!c.important);
   w.append(h('header', { ondblclick: () => max.click(), onclick: e => { if (w.classList.contains('mini') && !e.target.closest('button')) me.min(false); } }, head, state, btn('min', 'Minimise', () => me.min(!w.classList.contains('mini'))), max, btn('x', 'Save and close', close)),
     S.boot.accounts.length > 1 && h('div.cf', {}, h('span.cl', {}, 'From'), from) || '', to, cc, bcc, subj, frame, files, tools,
-    h('footer', {}, h('button.btn.primary', { type: 'button', title: 'Send (Ctrl+Enter)', onclick: () => send() }, 'Send'), h('button.btn.primary.caret', { type: 'button', title: 'Send later and reminders', 'aria-label': 'Send later and reminders', onclick: later }, icon('down', 16)), wait, btn('clip', 'Attach files', () => file.click()), btn('image', 'Insert picture', () => pic.click()), btn('link', 'Insert link (Ctrl+K)', link), btn('drafts', 'Templates', texts), imp, h('span.grow'), btn('trash', 'Discard draft', discard)), file, pic);
+    h('footer', {}, h('button.btn.primary', { type: 'button', title: 'Send (Ctrl+Enter)', onclick: () => send() }, 'Send'), h('button.btn.primary.caret', { type: 'button', title: 'Send later and reminders', 'aria-label': 'Send later and reminders', onclick: later }, icon('down', 16)), wait, btn('clip', 'Attach files', () => file.click()), btn('image', 'Insert picture', () => pic.click()), btn('link', 'Insert link (Ctrl+K)', link), btn('drafts', 'Templates', texts), ready() && btn('ai', 'Write with AI', helper), imp, h('span.grow'), btn('trash', 'Discard draft', discard)), file, pic);
   const keys = e => {
     const m = e.ctrlKey || e.metaKey; e.stopPropagation();
     if (m && e.key === 'Enter') { e.preventDefault(); send(); } else if (m && e.key.toLowerCase() === 'k') { e.preventDefault(); link(); } else if (m && e.key.toLowerCase() === 's') { e.preventDefault(); dirty = true; saveNow(); } else if (e.key === 'Escape') close();
@@ -178,7 +212,17 @@ function window_(c, focus) {
     d.addEventListener('paste', e => { const p = [...e.clipboardData.files].filter(f => f.type.startsWith('image/')); if (p.length && !e.clipboardData.types.includes('text/html')) { e.preventDefault(); inline(p); } });
     if (focus === 'body') { frame.contentWindow.focus(); d.body.focus(); const r = d.createRange(); r.setStart(d.body.firstChild || d.body, 0); r.collapse(true); const s = d.getSelection(); s.removeAllRanges(); s.addRange(r); } else fields.to.inp.focus();
   });
-  const me = { c, focus: () => { me.min(false); frame.contentWindow.focus(); }, min: on => w.classList.toggle('mini', on), save: () => { if (dirty) { saveNow(); return true; } } };
+  const me = { c, focus: () => { me.min(false); frame.contentWindow.focus(); }, min: on => w.classList.toggle('mini', on), save: () => { if (dirty) { saveNow(); return true; } }, store: saveNow, small: () => w.classList.contains('mini'), drop: () => { if (dirty || sent) return false; sent = true; done(); return true; } };
   drawFiles(); live.add(me); dock.append(w);
+}
+// flush stores what is being written, so that the assistant sees it, and returns the draft in front.
+export async function flush() {
+  let id = 0;
+  for (const w of live) { await w.store(); if (w.c.draft && !w.small()) id = w.c.draft; }
+  return id;
+}
+// reopen shows a draft anew after the assistant has changed it, or closes its window when it is gone.
+export function reopen(id, gone) {
+  for (const w of [...live]) if (w.c.draft === id && w.drop()) { if (!gone) composeFrom('draft', id); }
 }
 addEventListener('beforeunload', e => { let busy = false; for (const w of live) busy = w.save() || busy; if (busy) e.preventDefault(); });

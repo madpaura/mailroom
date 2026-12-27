@@ -140,3 +140,10 @@ dialog.drawer::backdrop { background: rgba(0, 0, 0, .14); }
 .skins .on { font-weight: 600; }
 .skins svg { background: var(--acc); color: var(--acct); border-radius: 50%; padding: 2px; width: 20px; height: 20px; }
 .chips input:not([type=checkbox]):not([type=color]) { border: 0; background: none; }
+
+/* The assistant */
+[data-look=outlook] .ai { margin-left: 0; border: 0; border-radius: 8px; box-shadow: 0 0 2px rgba(0, 0, 0, .12); }
+[data-look=outlook] .ai > header { height: 44px; }
+[data-look=outlook] .ai form { border-radius: 4px; }
+[data-look=outlook] :is(.aiyou, .aiideas button, .aistep.big, .aitext, .aierr) { border-radius: 4px; }
+@media (max-width: 999px) { [data-look=outlook] .ai { border-radius: 0; box-shadow: var(--sh); } }

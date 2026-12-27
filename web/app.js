@@ -6,6 +6,7 @@ import { start as startAlerts, showNote, badge } from './alerts.js';
 import { pickTime, soon, soonIn } from './later.js';
 import { planner, plannerChanged, plannerKey, editTask, editWith } from './calendar.js';
 import { wear, openThemes } from './skins.js';
+import { assistant, tell, ready, restore, modelsChanged } from './assistant.js';
 import { openSettings, jobsChanged, backupChanged, filesChanged } from './settings.js';
 
 export const S = { boot: null, view: '1', filter: '', q: '', rows: [], next: 0, terms: [], sel: new Set(), all: false, cur: 0, open: 0, focus: -1, set: {} };
@@ -118,7 +119,7 @@ function shell() {
     h('header.top', {}, btn('menu', 'Folders', () => document.body.classList.toggle(innerWidth < 760 ? 'nav-open' : 'nav-min')),
       h('a.brand', { href: '#/f/1' }, h('img', { src: 'icon.svg', width: '30', height: '30', alt: '' }), h('span', {}, 'Mailroom')),
       h('form.find', { role: 'search', onsubmit: e => { e.preventDefault(); runSearch(); } }, icon('search'), el.q, btn('x', 'Clear search', clearSearch, 'clr'), btn('tune', 'Search options', advanced), el.quick),
-      h('div.right', {}, el.sync, btn('theme', 'Themes', openThemes), btn('gear', 'Settings', () => openSettings()))),
+      h('div.right', {}, el.sync, btn('ai', 'Assistant (i)', () => assistant()), btn('theme', 'Themes', openThemes), btn('gear', 'Settings', () => openSettings()))),
     h('div.body', {}, el.rail, el.nav, h('div.shade', { onclick: () => document.body.classList.remove('nav-open') }), h('main', {}, el.list, el.grip, el.reader, el.plan)));
   const w = localStorage.getItem('listw'); if (w) el.list.style.setProperty('--listw', w);
   el.grip.addEventListener('pointerdown', e => {
@@ -294,7 +295,8 @@ function nothing() {
   if (!total && !S.q) return h('div.none.hello', {}, h('h2', {}, 'Welcome to Mailroom'), h('p', {}, 'Bring in your Outlook files, then add the account you want to send and receive with.'),
     h('div', {}, h('button.btn.primary', { type: 'button', onclick: () => openSettings('import') }, 'Import Outlook files'), h('button.btn', { type: 'button', onclick: () => openSettings('accounts') }, 'Add an account')));
   return h('div.none', {}, h('p', {}, S.q ? 'No mail matches this search.' : S.filter ? 'Nothing here matches the filter.' : 'Nothing in ' + title() + '.'),
-    S.q && !/in:(anywhere|trash|spam)/.test(S.q) && h('button.btn', { type: 'button', onclick: () => { el.q.value = S.q + ' in:anywhere'; runSearch(); } }, 'Include Trash and Spam'));
+    S.q && !/in:(anywhere|trash|spam)/.test(S.q) && h('button.btn', { type: 'button', onclick: () => { el.q.value = S.q + ' in:anywhere'; runSearch(); } }, 'Include Trash and Spam'),
+    S.q && ready() && h('button.btn', { type: 'button', onclick: () => tell('Find mail for this: ' + S.q) }, icon('ai', 18), 'Ask the assistant'));
 }
 // writers names everyone in a conversation, whoever wrote this message first.
 function writers(r) {
@@ -442,7 +444,7 @@ export async function del(ids) {
   }
   act('move', '7', ids);
 }
-const counts = debounce(async () => { try { await load(); badge(); drawNav(); drawBar(); } catch { } }, 150);
+const counts = debounce(async () => { try { await load(); badge(); drawNav(); drawBar(); modelsChanged(); } catch { } }, 150);
 export async function refresh(list) { await load(); badge(); drawNav(); if (list) { forget(); await fetchList(true); } }
 const mailChanged = debounce(() => { forget(); refresh(true).then(() => refreshConv(el.reader, S.view)).catch(() => { }); }, 250);
 
@@ -485,8 +487,9 @@ function searchBox() {
     let r; try { r = await api('search?quick=1&q=' + encodeURIComponent(q)); } catch { return; }
     if (id !== seq || document.activeElement !== el.q) return;
     pickd = -1; el.quick.hidden = false;
-    el.quick.replaceChildren(...r.rows.map(x => h('button.qr', { type: 'button', onclick: () => { hideQuick(); quickOpen(x, q); } }, avatar(x.fromName, x.fromEmail, 30),
+    fill(el.quick, ...r.rows.map(x => h('button.qr', { type: 'button', onclick: () => { hideQuick(); quickOpen(x, q); } }, avatar(x.fromName, x.fromEmail, 30),
       h('span.grow', {}, h('b', {}, ...mark(x.subject || '(no subject)', r.terms)), h('small', {}, ...mark((x.fromName || x.fromEmail) + ' · ' + x.snippet, r.terms))), x.files > 0 && icon('clip', 15), h('time', {}, when(x.date)))),
+      ready() && q.trim().includes(' ') && h('button.qr', { type: 'button', onclick: () => askInstead(q) }, icon('ai', 18), h('span.grow', {}, 'Ask the assistant')),
       h('button.qr.all', { type: 'submit' }, icon('search', 18), r.rows.length ? `All results for "${q.trim()}"` : 'No matches so far', h('time', {}, r.ms < 10 ? r.ms.toFixed(1) + ' ms' : Math.round(r.ms) + ' ms')));
   }, 50);
   el.q.addEventListener('input', () => { el.q.form.classList.toggle('has', !!el.q.value); show(); });
@@ -502,6 +505,7 @@ function searchBox() {
   function hideQuick() { seq++; el.quick.hidden = true; }
   S.hideQuick = hideQuick;
 }
+const askInstead = q => { S.hideQuick(); if (!S.q) clearSearch(); else el.q.value = S.q; tell(q.trim()); };
 async function quickOpen(x, q) { S.skip = x; location.hash = '#/search/' + encodeURIComponent(q.trim()); }
 function runSearch() { S.hideQuick(); const q = el.q.value.trim(); el.q.blur(); if (!q) return clearSearch(); const t = '#/search/' + encodeURIComponent(q); if (location.hash === t) fetchList(); else location.hash = t; }
 function clearSearch() { el.q.value = ''; el.q.form.classList.remove('has'); S.hideQuick(); if (S.q) location.hash = S.last || '#/f/1'; }
@@ -569,7 +573,7 @@ function route() {
 addEventListener('hashchange', route);
 
 // ---- keyboard ----
-export const KEYS = [['c', 'Compose'], ['/', 'Search'], ['j or ↓', 'Next conversation'], ['k or ↑', 'Previous conversation'], ['Enter or o', 'Open'], ['u or Esc', 'Back to list'], ['r', 'Reply'], ['a', 'Reply all'], ['f', 'Forward'], ['e', 'Archive'], ['b', 'Snooze'], ['# or Delete', 'Delete'], ['!', 'Report spam'], ['s', 'Star'], ['x', 'Select'], ['Shift+U', 'Mark as unread'], ['Shift+I', 'Mark as read'], ['v', 'Move to folder'], ['l', 'Label'], ['z', 'Undo'], ['g then i, s, d, t, a', 'Inbox, starred, drafts, sent, all mail'], ['g then c, k', 'Calendar, tasks'], ['m, w, d, a, t, n', 'In the calendar: month, week, day, agenda, today, new event'], ['Ctrl+Enter', 'Send'], ['?', 'Show shortcuts']];
+export const KEYS = [['c', 'Compose'], ['/', 'Search'], ['j or ↓', 'Next conversation'], ['k or ↑', 'Previous conversation'], ['Enter or o', 'Open'], ['u or Esc', 'Back to list'], ['r', 'Reply'], ['a', 'Reply all'], ['f', 'Forward'], ['e', 'Archive'], ['b', 'Snooze'], ['# or Delete', 'Delete'], ['!', 'Report spam'], ['s', 'Star'], ['x', 'Select'], ['Shift+U', 'Mark as unread'], ['Shift+I', 'Mark as read'], ['v', 'Move to folder'], ['l', 'Label'], ['z', 'Undo'], ['i', 'Assistant'], ['g then i, s, d, t, a', 'Inbox, starred, drafts, sent, all mail'], ['g then c, k', 'Calendar, tasks'], ['m, w, d, a, t, n', 'In the calendar: month, week, day, agenda, today, new event'], ['Ctrl+Enter', 'Send'], ['?', 'Show shortcuts']];
 let g = 0;
 export function key(e) {
   if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
@@ -580,7 +584,7 @@ export function key(e) {
   if (Date.now() - g < 900) { g = 0; const to = { i: 'f/1', s: 'starred', d: 'f/2', t: 'f/3', a: 'all', c: 'calendar', k: 'tasks' }[k]; if (to) { location.hash = '#/' + to; e.preventDefault(); } return; }
   const run = { c: () => compose(), '/': () => { el.q.focus(); el.q.select(); }, j: () => step(1), k: () => step(-1), ArrowDown: () => step(1), ArrowUp: () => step(-1), Enter: () => r && open(r), o: () => r && open(r), u: () => closeConv(), Escape: () => S.sel.size ? (S.sel.clear(), drawBar(), paint(true)) : closeConv(),
     e: () => act('move', '5', ids), '#': () => ids.length && del(ids), Delete: () => ids.length && del(ids), '!': () => act('move', '6', ids), s: () => r && act('star', r.starred ? '0' : '1', [r.id]), x: () => r && pick(r, false, !S.sel.has(r.id)), U: () => act('unread', '', ids), I: () => act('read', '', ids),
-    b: () => ids.length && r && CANSNOOZE(r) && snoozeMenu(at, ids, r), v: () => ids.length && pickFolder(at, f => act('move', f, ids)), l: () => ids.length && pickLabel(at, r?.labels || [], (n, on) => act(on ? 'label' : 'unlabel', n, ids)), z: undo, g: () => { g = Date.now(); }, '?': () => openSettings('keys'),
+    b: () => ids.length && r && CANSNOOZE(r) && snoozeMenu(at, ids, r), v: () => ids.length && pickFolder(at, f => act('move', f, ids)), l: () => ids.length && pickLabel(at, r?.labels || [], (n, on) => act(on ? 'label' : 'unlabel', n, ids)), z: undo, i: () => assistant(true), g: () => { g = Date.now(); }, '?': () => openSettings('keys'),
     r: () => readerKey('reply'), a: () => readerKey('all'), f: () => readerKey('forward') }[k];
   if (run) { if (t?.closest?.('button,a') && k === 'Enter') return; e.preventDefault(); run(); }
 }
@@ -614,4 +618,4 @@ function live() {
 
 // Start with the look of the last visit, so nothing changes under the eyes while mail loads.
 try { S.set = { ...DEF, ...JSON.parse(localStorage.getItem('look')) }; look(); } catch { }
-load().then(() => { shell(); look(); drawNav(); measure(); route(); live(); arrive(); startAlerts(); }).catch(e => { if (e.message !== 'signed out') $('#app').replaceChildren(h('div.boot', {}, 'Mailroom could not start: ' + e.message)); });
+load().then(() => { shell(); look(); drawNav(); measure(); route(); live(); arrive(); startAlerts(); restore(); }).catch(e => { if (e.message !== 'signed out') $('#app').replaceChildren(h('div.boot', {}, 'Mailroom could not start: ' + e.message)); });

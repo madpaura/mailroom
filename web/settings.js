@@ -5,7 +5,7 @@ import { templates, away } from './texts.js';
 import { themes } from './skins.js';
 import { S, saveSettings, refresh, measure, folderPath, folder, KEYS, look, fontStack, backdrop, exportMail, PICTURES, BLENDS } from './app.js';
 
-const TABS = [['general', 'General', 'gear'], ['looks', 'Appearance', 'image'], ['accounts', 'Accounts', 'user'], ['rules', 'Rules', 'rule'], ['templates', 'Templates', 'drafts'], ['away', 'Out of office', 'moon'], ['alerts', 'Alerts and app', 'bell'], ['import', 'Import and export', 'upload'], ['backup', 'Backups', 'archive'], ['labels', 'Labels', 'label'], ['keys', 'Shortcuts', 'key']];
+const TABS = [['general', 'General', 'gear'], ['looks', 'Appearance', 'image'], ['accounts', 'Accounts', 'user'], ['rules', 'Rules', 'rule'], ['ai', 'AI assistant', 'ai'], ['templates', 'Templates', 'drafts'], ['away', 'Out of office', 'moon'], ['alerts', 'Alerts and app', 'bell'], ['import', 'Import and export', 'upload'], ['backup', 'Backups', 'archive'], ['labels', 'Labels', 'label'], ['keys', 'Shortcuts', 'key']];
 let box, tab;
 export function openSettings(which = 'general', arg) {
   if (box?.open) { tab(which, arg); return; }
@@ -18,7 +18,7 @@ const again = () => tab(box.querySelector('.sbody').dataset.tab);
 const opt = (label, hint, ctl) => h('div.opt', {}, h('div.grow', {}, h('b', {}, label), hint && h('p', {}, hint)), ctl);
 const pick = (v, items, on) => h('select', { onchange: e => on(e.target.value) }, items.map(([k, t]) => h('option', { value: k, selected: String(v) === String(k) }, t)));
 const tick = (v, on) => h('label.sw', {}, h('input', { type: 'checkbox', checked: v, onchange: e => on(e.target.checked) }), h('span'));
-const VIEW = { general, looks, accounts, rules, templates, away, alerts, import: importer, backup, labels, keys };
+const VIEW = { general, looks, accounts, rules, ai, templates, away, alerts, import: importer, backup, labels, keys };
 
 export { opt, pick, tick, again };
 
@@ -107,6 +107,48 @@ function accountForm(el, a) {
       h('button.btn', { type: 'button', onclick: e => run(e.currentTarget, async () => { fill(out, h('p', {}, 'Testing…')); const r = await api('account', { do: 'test', account: body() }).catch(x => { fill(out, ); throw x; }); fill(out, ...['pop', 'popError', 'smtp', 'smtpError'].filter(k => r[k]).map(k => h('p' + (k.endsWith('Error') ? '.bad' : '.ok'), {}, icon(k.endsWith('Error') ? 'x' : 'check', 16), r[k]))); }) }, 'Test'),
       h('button.btn', { type: 'button', onclick: () => tab('accounts') }, 'Cancel'), h('span.grow'),
       !nw && h('button.btn.danger', { type: 'button', onclick: async () => { if (await sure('Remove ' + a.email + '?', 'Mail already in Mailroom stays. New mail will no longer arrive for this account.', 'Remove account')) { await api('account', { do: 'delete', account: { id: a.id } }).catch(oops); await refresh(); tab('accounts'); } } }, 'Remove')));
+}
+
+// ---- AI ----
+const SERVICES = {
+  anthropic: { t: 'Claude (Anthropic)', kind: 'anthropic', url: 'https://api.anthropic.com/v1', get: 'https://platform.claude.com/settings/keys' },
+  openai: { t: 'ChatGPT models (OpenAI)', kind: 'openai', url: 'https://api.openai.com/v1', get: 'https://platform.openai.com/api-keys' },
+  gemini: { t: 'Gemini (Google)', url: 'https://generativelanguage.googleapis.com/v1beta/openai', get: 'https://aistudio.google.com/apikey' },
+  mistral: { t: 'Mistral', url: 'https://api.mistral.ai/v1', get: 'https://console.mistral.ai/api-keys' },
+  deepseek: { t: 'DeepSeek', url: 'https://api.deepseek.com/v1', get: 'https://platform.deepseek.com/api_keys' },
+  groq: { t: 'Groq', url: 'https://api.groq.com/openai/v1', get: 'https://console.groq.com/keys' },
+  openrouter: { t: 'OpenRouter (many models)', url: 'https://openrouter.ai/api/v1', get: 'https://openrouter.ai/settings/keys' },
+  ollama: { t: 'Ollama, on this computer', url: 'http://host.docker.internal:11434/v1', own: true, note: 'Your mail stays on your computer. The README explains the two Ollama settings this needs. Without Docker, use http://localhost:11434/v1.' },
+  lmstudio: { t: 'LM Studio, on this computer', url: 'http://host.docker.internal:1234/v1', own: true, note: 'Your mail stays on your computer. Start the server in LM Studio and let it serve on the local network. Without Docker, use http://localhost:1234/v1.' },
+  other: { t: 'Other', url: '', own: true, note: 'Any service with an OpenAI-compatible address will do. Its documentation calls this the base URL.' },
+};
+const KINDS = [['chat', 'OpenAI-compatible (chat completions)'], ['openai', 'OpenAI Responses'], ['anthropic', 'Anthropic Messages']];
+const serviceOf = m => Object.keys(SERVICES).find(k => SERVICES[k].url === m.url && (SERVICES[k].kind || 'chat') === m.kind) || 'other';
+const host = u => { try { return new URL(u).hostname; } catch { return u; } };
+function ai(el) {
+  const a = S.boot.ai, set = async p => { try { S.boot.ai = await api('ai/model', { do: 'set', use: a.use, askAll: a.askAll, ...p }); } catch (e) { oops(e); } again(); };
+  put(el, h('h3', {}, 'AI assistant'), h('p.lead', {}, 'Find, sort and answer mail in plain words. To answer you, Mailroom sends your question and the messages it needs to the service you choose here. Keys are stored encrypted on the computer running Mailroom.'),
+    ...a.models.map(m => h('div.item', {}, h('div.grow', {}, h('b', {}, m.name), h('p', {}, m.model + ' at ' + host(m.url))), a.models.length > 1 && (m.id === a.use ? h('span.fo', {}, 'In use') : h('button.btn', { type: 'button', onclick: () => set({ use: m.id }) }, 'Use this')), h('button.btn', { type: 'button', onclick: () => aiForm(el, m) }, 'Edit'))),
+    h('button.btn' + (a.models.length ? '' : '.primary'), { type: 'button', onclick: () => aiForm(el) }, 'Add a model'),
+    h('h3', {}, 'What it may do'), opt('Ask before every change', 'It always asks before it sends anything, makes a rule, deletes for good or changes more than 25 messages. With this on, it also asks before small things such as moving a message.', tick(a.askAll, v => set({ askAll: v }))));
+}
+function aiForm(el, m) {
+  const nw = !m; m = m ? { ...m } : { id: 0, name: '', kind: 'anthropic', url: SERVICES.anthropic.url, model: '' };
+  const inp = (k, p = {}) => h('input', { value: m[k] || '', spellcheck: 'false', autocomplete: 'off', ...p, oninput: e => { m[k] = e.target.value.trim(); } });
+  const f = (label, c) => h('label.fld', {}, h('span', {}, label), c), out = h('div.tests', { role: 'status' }), names = h('datalist', { id: 'ainames' }), note = h('p.note');
+  const url = inp('url', { type: 'url', placeholder: 'https://example.com/v1' }), key = inp('key', { type: 'password', autocomplete: 'new-password', placeholder: m.hasKey ? 'Saved. Leave empty to keep it.' : '' }), model = inp('model', { placeholder: 'Type a name or load the list' }), name = inp('name', { placeholder: 'Optional' });
+  model.setAttribute('list', 'ainames');
+  const kind = h('select', { onchange: () => { m.kind = kind.value; } }, KINDS.map(([k, t]) => h('option', { value: k, selected: k === m.kind }, t))), urlF = f('Address', url), kindF = f('Protocol', kind);
+  const show = k => { const x = SERVICES[k]; urlF.hidden = !x.own; kindF.hidden = k !== 'other'; fill(note, x.note || '', x.get && ['Create a key at ', h('a.link', { href: x.get, target: '_blank', rel: 'noopener noreferrer' }, host(x.get)), '. The service charges you for what you use.']); };
+  const svc = h('select', { onchange: () => { const x = SERVICES[svc.value]; m.url = url.value = x.url; m.kind = kind.value = x.kind || 'chat'; m.model = model.value = ''; names.replaceChildren(); fill(out); show(svc.value); } }, Object.entries(SERVICES).map(([k, x]) => h('option', { value: k, selected: k === serviceOf(m) }, x.t)));
+  show(svc.value);
+  const run = async (b, wait, fn) => { b.disabled = true; fill(out, wait && h('p', {}, wait)); try { await fn(); } catch (e) { fill(out, h('p.bad', {}, icon('x', 16), e.message)); } b.disabled = false; };
+  const list = h('button.btn', { type: 'button', onclick: () => run(list, 'Loading…', async () => { const r = await api('ai/model', { do: 'list', model: m }); names.replaceChildren(...r.models.map(x => h('option', { value: x }))); fill(out, h('p.ok', {}, icon('check', 16), r.models.length ? `${num(r.models.length)} models found. Choose one in the Model box.` : 'The service lists no models. Type the name.')); model.focus(); }) }, 'Load list');
+  fill(el, h('h3', {}, nw ? 'Add a model' : 'Edit ' + m.name), h('div.form', {}, f('Service', svc), note, urlF, kindF, f('API key', key), h('div.fld', {}, h('span', {}, 'Model'), model, names, list), f('Name in Mailroom', name)), out,
+    h('div.row2', {}, h('button.btn.primary', { type: 'button', onclick: e => run(e.currentTarget, '', async () => { S.boot.ai = await api('ai/model', { do: 'save', model: m }); tab('ai'); toast('Model saved.'); }) }, 'Save'),
+      h('button.btn', { type: 'button', onclick: e => run(e.currentTarget, 'Asking the model…', async () => { if (!m.model) throw new Error('Choose a model first.'); const r = await api('ai/model', { do: 'test', model: m }); fill(out, h('p.' + (r.tools ? 'ok' : 'bad'), {}, icon(r.tools ? 'check' : 'x', 16), r.tools ? 'It works.' : 'The model answers but did not use the tool it was given. The assistant needs that, so choose a different model.')); }) }, 'Test'),
+      h('button.btn', { type: 'button', onclick: () => tab('ai') }, 'Cancel'), h('span.grow'),
+      !nw && h('button.btn.danger', { type: 'button', onclick: async () => { if (await sure('Remove ' + m.name + '?', 'Its key is deleted from Mailroom.', 'Remove')) { try { S.boot.ai = await api('ai/model', { do: 'delete', model: { id: m.id } }); } catch (e) { oops(e); } tab('ai'); } } }, 'Remove')));
 }
 
 // ---- rules ----

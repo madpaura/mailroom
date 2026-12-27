@@ -299,3 +299,82 @@ dialog>header{display:flex;align-items:center;padding:12px 12px 12px 22px;border
 .awayf .fld > input[type=date] { flex: none; width: 170px; }
 .mkrule.on svg { fill: currentColor; }
 .stack .mkrule + .mkrule span { display: none; }
+
+.sbody .btn + h3 { margin-top: 32px; }
+/* The assistant */
+.ai { width: 380px; flex: none; margin-left: 12px; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+.glass .ai { margin-left: 0; }
+.ai > header { display: flex; align-items: center; gap: 2px; height: 48px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--line); flex: none; }
+.ai > header > .i { color: var(--acc); margin-right: 8px; }
+.ai h2 { font-size: 16px; font-weight: 600; }
+.ai header select { max-width: 130px; padding: 4px 6px; border: 0; background: none; font-size: 13px; color: var(--dim); text-overflow: ellipsis; }
+.ailog { flex: 1; overflow: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; overflow-wrap: anywhere; }
+.ailog > * { flex: none; }
+.ai form { display: flex; align-items: flex-end; gap: 6px; margin: 0 12px 12px; padding: 4px 4px 4px 12px; border: 1px solid var(--line); border-radius: 20px; background: var(--panel); }
+.ai form:focus-within { border-color: var(--acc); }
+.ai textarea { flex: 1; min-width: 0; border: 0; outline: 0; background: none; resize: none; font: inherit; color: inherit; padding: 6px 0; max-height: 180px; }
+.aigo, .aigo:hover { background: var(--acc); color: var(--acct); }
+.aihello { margin: auto 0 0; padding: 16px 12px 8px; text-align: center; color: var(--dim); }
+.aihello:last-child { margin: auto 0; }
+.aihello > .i { color: var(--acc); }
+.aihello .btn { margin-top: 14px; }
+.aihello h3 { font-size: 17px; font-weight: 600; color: var(--text); margin: 8px 0 4px; }
+.aiideas { display: flex; flex-direction: column; gap: 6px; margin-bottom: auto; }
+.aiideas button { text-align: left; padding: 9px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.aiideas button:hover { background: var(--hover); }
+.aiyou { align-self: flex-end; max-width: 88%; background: var(--soft); color: var(--softt); padding: 8px 12px; border-radius: 14px 14px 4px 14px; white-space: pre-wrap; }
+.aisay { display: flex; flex-direction: column; gap: 6px; padding: 2px; }
+.aisay :is(ul, ol) { margin: 0; padding-left: 20px; }
+.aisay li + li { margin-top: 3px; }
+.aisay code { font: 12px ui-monospace, Consolas, monospace; background: var(--field); border-radius: 4px; padding: 1px 4px; }
+.airef { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; vertical-align: bottom; color: var(--acc); font-weight: 500; }
+.airef span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.airef:hover span { text-decoration: underline; }
+.aistep { font-size: 13px; color: var(--dim); }
+.aihead { display: flex; gap: 8px; align-items: flex-start; }
+.aihead > .i { margin-top: 2px; }
+.aihead .link { padding: 0; white-space: normal; color: inherit; }
+.aihead > .link { color: var(--acc); }
+.aihead small { margin-left: 6px; color: var(--faint); font-size: 12px; }
+.aistep.running .aihead > .i { animation: sp 1.1s linear infinite; }
+.aistep.done .aihead > .i { color: var(--ok); }
+.aistep.failed .aihead { color: var(--bad); }
+.aistep.failed small { display: block; margin: 0; color: inherit; }
+.aistep.big:not(.declined, .undone) { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--read); }
+.aistep.ask { font-size: 14px; color: var(--text); }
+.aistep.ask.big { border-color: var(--acc); }
+.aistep.ask .aihead { font-weight: 600; }
+.aistep.ask .aihead > .i { color: var(--acc); }
+.aistep.ask.danger { border-color: var(--bad); }
+.aistep.danger .aihead > .i { color: var(--bad); }
+.ailines { margin-top: 6px; display: flex; flex-direction: column; gap: 3px; white-space: pre-wrap; max-height: 220px; overflow: auto; }
+.airows { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.airows > a:not(.link) { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; gap: 8px; }
+.airows > a > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.airows > a:hover span { text-decoration: underline; }
+.airows b { font-weight: 500; }
+.airows time { color: var(--dim); }
+.aimail { margin-top: 8px; font-size: 13px; color: var(--text); }
+.aimail > div:not(.aitext) { display: flex; gap: 8px; }
+.aimail > div > span:first-child { width: 52px; flex: none; color: var(--dim); }
+.aitext { margin-top: 8px; padding: 8px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; white-space: pre-wrap; max-height: 240px; overflow: auto; }
+.done .aitext { max-height: 130px; }
+.ainew { display: flex; gap: 6px; margin-top: 8px; color: var(--bad); font-weight: 500; }
+.ainote { margin-top: 8px; font-size: 13px; color: var(--dim); }
+.aibtns { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+.aibtns .btn { padding: 5px 14px; }
+.aierr { background: var(--badbg); color: var(--bad); border-radius: 10px; padding: 8px 12px; font-size: 13px; }
+.aierr .link { color: inherit; padding: 0; margin-top: 4px; text-decoration: underline; }
+.aiwait { display: flex; align-items: center; gap: 4px; color: var(--dim); font-size: 13px; padding: 2px; }
+.aiwait i { width: 6px; height: 6px; border-radius: 50%; background: var(--acc); animation: aib 1.2s infinite; }
+.aiwait i:nth-child(2) { animation-delay: .15s; }
+.aiwait i:nth-child(3) { animation-delay: .3s; }
+.aiwait span { margin-left: 6px; }
+@keyframes aib { 0%, 60%, 100% { opacity: .25; } 30% { opacity: 1; } }
+dialog textarea { width: 100%; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; resize: vertical; }
+.ai-open .dock { right: 412px; }
+@media (max-width: 999px) {
+  .ai { position: fixed; z-index: 35; top: 0; right: 0; bottom: 0; width: min(400px, 100vw); margin: 0; border-radius: 0; border-width: 0 0 0 1px; box-shadow: var(--sh); }
+  .ai-open .dock { right: 20px; z-index: 36; }
+}
+@media (max-width: 759px) { .ai-open .dock { right: 0; } }
