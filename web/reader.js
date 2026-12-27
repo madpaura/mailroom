@@ -5,6 +5,7 @@ import { composeFrom, resume } from './composer.js';
 import { inviteCard } from './calendar.js';
 import { pickTime, soonIn } from './later.js';
 import { openSettings } from './settings.js';
+import { ready, tell } from './assistant.js';
 
 const convs = new Map(), msgs = new Map();
 let shown = null, token = 0;
@@ -17,6 +18,8 @@ const getMsg = id => msgs.get(id) || put(msgs, id, api('msg/' + id).catch(e => {
 export function forget(conv) { conv ? convs.delete(conv) : convs.clear(); }
 export function prefetch(r) { getConv(r).then(l => l.length && getMsg(l.at(-1).id)).catch(() => { }); }
 export function clearReader(el) { token++; shown = null; el.replaceChildren(h('div.idle', {}, icon('mail', 56), h('p', {}, 'Select a message to read it here.'))); }
+// openNow is the id of the message being read.
+export const openNow = () => shown?.last;
 export function readerKey(kind) { if (shown) composeFrom(kind, shown.last); else { const r = S.rows[S.focus]; if (r) composeFrom(kind, r.id); } }
 
 // refreshConv redraws the open conversation, but only when a message came or went.
@@ -40,7 +43,7 @@ export async function showConv(el, row, view) {
     h('span.vr'), btn('mail', 'Mark as unread', () => { act('unread', '', ids); if (!document.body.classList.contains('split')) closeConv(); }), btn('folder', 'Move to (v)', e => pickFolder(e.currentTarget, v => act('move', v, ids))),
     (![2, 3, 4].includes(row.folder) || row.pin === 'noreply') && btn('clock', 'Snooze (b)', e => snoozeMenu(e.currentTarget, ids, row)),
     btn('label', 'Label (l)', e => pickLabel(e.currentTarget, labels, async (n, on) => { await act(on ? 'label' : 'unlabel', n, ids); forget(row.conv); showConv(el, row, view); })),
-    h('span.grow'), btn('down', 'Next (j)', () => step(1)), btn('down', 'Previous (k)', () => step(-1), 'flip'));
+    h('span.grow'), ready() && btn('ai', 'Summarize', () => tell('Summarize this conversation')), btn('down', 'Next (j)', () => step(1)), btn('down', 'Previous (k)', () => step(-1), 'flip'));
   const wrap = h('div.conv', {}, h('div.subj', {}, h('h2', {}, subject), f && h('span.fo', {}, f.name), labels.map(id => S.boot.labels.find(l => l.id === id)).filter(Boolean).map(l => h('span.lb', { style: { '--c': l.color } }, l.name))));
   const expand = new Set([list.at(-1).id, last.id, row.id, ...list.filter(m => m.unread).slice(-5).map(m => m.id)]);
   // A long run of already-read messages folds into one line.
@@ -52,7 +55,7 @@ export async function showConv(el, row, view) {
     cards.splice(1, 0, b);
   }
   wrap.append(...cards);
-  if (last.folder !== 2) wrap.append(h('div.answer', {}, h('button.btn', { type: 'button', onclick: () => composeFrom('reply', last.id) }, icon('reply', 18), 'Reply'), h('button.btn', { type: 'button', onclick: () => composeFrom('all', last.id) }, icon('replyall', 18), 'Reply all'), h('button.btn', { type: 'button', onclick: () => composeFrom('forward', last.id) }, icon('forward', 18), 'Forward')));
+  if (last.folder !== 2) wrap.append(h('div.answer', {}, h('button.btn', { type: 'button', onclick: () => composeFrom('reply', last.id) }, icon('reply', 18), 'Reply'), h('button.btn', { type: 'button', onclick: () => composeFrom('all', last.id) }, icon('replyall', 18), 'Reply all'), h('button.btn', { type: 'button', onclick: () => composeFrom('forward', last.id) }, icon('forward', 18), 'Forward'), ready() && h('button.btn', { type: 'button', title: 'The assistant writes a draft for you to check', onclick: () => tell('Write a draft reply to this message') }, icon('ai', 18), 'Draft with AI')));
   const sc = pane(h('div.rscroll', {}, wrap));
   el.replaceChildren(bar, sc);
   const open = cards.filter(c => c.classList?.contains('openm'));

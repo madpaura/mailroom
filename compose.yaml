@@ -10,6 +10,8 @@ services:
     command: ["-base", "${MAILROOM_BASE:-}"]
     ports:
       - "${MAILROOM_BIND:-0.0.0.0}:${MAILROOM_PORT:-8420}:8420"
+    # Lets the assistant reach a language model on this computer, such as Ollama.
+    extra_hosts: ["host.docker.internal:host-gateway"]
     environment:
       TZ: ${TZ:-Asia/Kolkata}
     volumes:

@@ -45,6 +45,8 @@ type Server struct {
 	failures int
 	until    time.Time
 	upMu     sync.Mutex
+	aiMu     sync.Mutex
+	chats    map[string]*aiChat
 }
 
 type httpError struct {
@@ -135,6 +137,12 @@ func (s *Server) Handler() http.Handler {
 	h("POST /api/alerts", s.setAlerts)
 	h("GET /api/upload", s.uploadState)
 	h("PUT /api/upload", s.upload)
+	h("POST /api/ai/model", s.aiModel)
+	h("GET /api/ai/chat", s.aiShow)
+	h("POST /api/ai/chat", s.aiSay)
+	h("POST /api/ai/answer", s.aiAnswer)
+	h("POST /api/ai/undo", s.aiUndo)
+	h("POST /api/ai/write", s.aiWrite)
 	h("POST /api/logout", s.logout)
 	m.HandleFunc("GET /api/events", s.events)
 	sub, _ := fs.Sub(s.Web, "web")
@@ -369,7 +377,7 @@ func (s *Server) boot(w http.ResponseWriter, r *http.Request) (any, error) {
 	if set == "" {
 		set = "{}"
 	}
-	return map[string]any{"folders": fs, "labels": labels, "accounts": acc, "rules": s.A.Rules(), "jobs": s.A.Jobs(), "exports": s.A.Exports(), "backup": s.A.Backup(), "filesLeft": s.A.FilesLeft(), "tasksDue": s.A.TasksDue(), "away": s.A.AwayNow(), "templates": s.A.Templates(),
+	return map[string]any{"folders": fs, "labels": labels, "accounts": acc, "rules": s.A.Rules(), "jobs": s.A.Jobs(), "exports": s.A.Exports(), "backup": s.A.Backup(), "filesLeft": s.A.FilesLeft(), "tasksDue": s.A.TasksDue(), "away": s.A.AwayNow(), "templates": s.A.Templates(), "ai": s.A.AISettings(),
 		"settings": json.RawMessage(set), "version": s.Version, "password": s.S.Setting("password") != ""}, nil
 }
 

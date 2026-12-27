@@ -404,6 +404,35 @@ func (s *Server) ruleFrom(w http.ResponseWriter, r *http.Request) (any, error) {
 	return map[string]any{"rule": rule, "skipped": skipped}, nil
 }
 
+func checkRule(r *app.Rule) error {
+	if len(r.Conds) == 0 || len(r.Actions) == 0 {
+		return bad("A rule needs at least one condition and one action.")
+	}
+	for _, c := range r.Conds {
+		if c.Op == "regex" {
+			if _, err := regexp.Compile(c.Value); err != nil {
+				return bad("That pattern is not valid: %v", err)
+			}
+		}
+		if c.Field != "files" && strings.Trim(c.Value, " ,") == "" {
+			return bad("Fill in every condition.")
+		}
+	}
+	for _, a := range r.Actions {
+		if a.Do == "forward" {
+			for _, e := range strings.Split(a.Value, ",") {
+				if _, err := mail.ParseAddress(strings.TrimSpace(e)); err != nil {
+					return bad("%q is not a valid address to forward to.", e)
+				}
+			}
+		}
+		if (a.Do == "move" || a.Do == "label") && a.Value == "" {
+			return bad("Choose where the rule should put the mail.")
+		}
+	}
+	return nil
+}
+
 func (s *Server) rule(w http.ResponseWriter, r *http.Request) (any, error) {
 	var in struct {
 		Do     string   `json:"do"` // save, delete, run, order
@@ -427,30 +456,8 @@ func (s *Server) rule(w http.ResponseWriter, r *http.Request) (any, error) {
 			return nil
 		})
 	}
-	if len(in.Rule.Conds) == 0 || len(in.Rule.Actions) == 0 {
-		return nil, bad("A rule needs at least one condition and one action.")
-	}
-	for _, c := range in.Rule.Conds {
-		if c.Op == "regex" {
-			if _, err := regexp.Compile(c.Value); err != nil {
-				return nil, bad("That pattern is not valid: %v", err)
-			}
-		}
-		if c.Field != "files" && strings.Trim(c.Value, " ,") == "" {
-			return nil, bad("Fill in every condition.")
-		}
-	}
-	for _, a := range in.Rule.Actions {
-		if a.Do == "forward" {
-			for _, e := range strings.Split(a.Value, ",") {
-				if _, err := mail.ParseAddress(strings.TrimSpace(e)); err != nil {
-					return nil, bad("%q is not a valid address to forward to.", e)
-				}
-			}
-		}
-		if (a.Do == "move" || a.Do == "label") && a.Value == "" {
-			return nil, bad("Choose where the rule should put the mail.")
-		}
+	if err := checkRule(&in.Rule); err != nil {
+		return nil, err
 	}
 	if in.Do == "run" {
 		n, err := s.A.RunRule(&in.Rule, in.Folder)

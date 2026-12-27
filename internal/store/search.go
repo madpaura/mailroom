@@ -404,25 +404,127 @@ func (s *Store) Search(q *Query, cursor int64, limit int, group bool) ([]Row, in
 	if cursor <= 0 || cursor > q.before {
 		cursor = q.before
 	}
-	var sqlText string
-	var args []any
-	if q.Match != "" {
-		sqlText = `SELECT ` + cols + ` FROM fts CROSS JOIN messages m ON m.id=fts.rowid WHERE fts MATCH ? AND fts.rowid<? AND fts.rowid>=?`
-		args = []any{q.Match, cursor, q.from}
-	} else {
-		sqlText = `SELECT ` + cols + ` FROM messages m WHERE m.id<? AND m.id>=?`
-		args = []any{cursor, q.from}
-	}
-	for _, w := range q.where {
-		sqlText += " AND " + w
-	}
-	args = append(args, q.args...)
+	sqlText, args := q.sql(cols, cursor)
 	if q.Match != "" {
 		sqlText += " ORDER BY fts.rowid DESC"
 	} else {
 		sqlText += " ORDER BY m.id DESC"
 	}
 	return s.collect(sqlText, args, limit, group)
+}
+
+// sql selects columns of everything that matches and is older than the cursor.
+func (q *Query) sql(what string, cursor int64) (string, []any) {
+	var sqlText string
+	var args []any
+	if q.Match != "" {
+		sqlText = `SELECT ` + what + ` FROM fts CROSS JOIN messages m ON m.id=fts.rowid WHERE fts MATCH ? AND fts.rowid<? AND fts.rowid>=?`
+		args = []any{q.Match, cursor, q.from}
+	} else {
+		sqlText = `SELECT ` + what + ` FROM messages m WHERE m.id<? AND m.id>=?`
+		args = []any{cursor, q.from}
+	}
+	for _, w := range q.where {
+		sqlText += " AND " + w
+	}
+	return sqlText, append(args, q.args...)
+}
+
+// IDs returns every message that matches, newest first. Those in the folders
+// named in without are left out.
+func (s *Store) IDs(q *Query, without ...int64) ([]int64, error) {
+	text, args := q.sql("m.id", q.before)
+	for _, f := range without {
+		text += " AND m.folder<>" + strconv.FormatInt(f, 10)
+	}
+	rs, err := s.r.Query(text+" ORDER BY m.id DESC", args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rs.Close()
+	var out []int64
+	for rs.Next() {
+		var id int64
+		if err := rs.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rs.Err()
+}
+
+// Check finds what Parse would silently pass over or can never match: dates it
+// cannot read, unknown states, folders and labels that do not exist. A person
+// sees that in the results, a program that acts on them does not.
+func (s *Store) Check(text string) error {
+	some := false
+	for _, w := range Words(text) {
+		if w == "OR" || w == "AND" {
+			continue
+		}
+		if len(w) > 1 && w[0] == '-' {
+			w = w[1:]
+		}
+		key, val := "", w
+		if k := strings.IndexByte(w, ':'); k > 0 && !strings.HasPrefix(w, `"`) {
+			key, val = strings.ToLower(w[:k]), w[k+1:]
+		}
+		var alts []string
+		for _, p := range list(val) {
+			alts = append(alts, strings.ReplaceAll(p, `"`, ""))
+		}
+		val = strings.ReplaceAll(val, `"`, "")
+		ok, hint := true, ""
+		switch key {
+		case "is":
+			switch strings.ToLower(val) {
+			case "unread", "read", "starred", "flagged", "important", "replied":
+			default:
+				ok, hint = false, "is: takes unread, read, starred, important or replied"
+			}
+		case "has":
+			v := strings.ToLower(val)
+			ok, hint = strings.HasPrefix(v, "att") || val == "file" || strings.HasPrefix(val, "label"), "has: takes attachment or label"
+		case "after", "since", "newer", "before", "older":
+			_, ok = parseDay(val)
+			hint = "write dates as 2026-01-31"
+		case "newer_than", "older_than":
+			_, ok = parseAge(val)
+			hint = "write ages as 7d, 2w, 3m or 1y"
+		case "larger", "smaller":
+			ok, hint = ParseSize(val) > 0, "write sizes as 500k or 5M"
+		case "in", "folder", "label":
+			if v := strings.ToLower(val); key != "label" && (v == "anywhere" || v == "all") {
+				break
+			}
+			ok, hint = len(alts) > 0, "name a folder or label"
+			for _, a := range alts {
+				q := `SELECT count(*) FROM folders WHERE kind<>'reserved' AND (name=?1 COLLATE NOCASE OR kind=lower(?1))`
+				if hint = "there is no folder " + a; key == "label" {
+					q, hint = `SELECT count(*) FROM labels WHERE name=?1`, "there is no label "+a
+				}
+				var n int
+				if s.r.QueryRow(q, a).Scan(&n); n == 0 {
+					return fmt.Errorf("%s", hint)
+				}
+			}
+		default:
+			if !hasToken(val) {
+				if key != "" {
+					return fmt.Errorf("%s: has no value", key)
+				}
+				continue
+			}
+		}
+		if !ok {
+			return fmt.Errorf("%q cannot be searched: %s", w, hint)
+		}
+		some = true
+	}
+	if !some {
+		return fmt.Errorf("the search is empty")
+	}
+	return nil
 }
 
 // collect streams rows, folding conversations, and stops as soon as it has enough.
