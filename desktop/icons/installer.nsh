@@ -5,5 +5,6 @@
     DeleteRegKey HKCU "Software\Mailroom"
     DeleteRegKey HKCU "Software\Classes\Mailroom.mailto"
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "io.github.madpaura.mailroom"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.Mailroom"
   ${endIf}
 !macroend

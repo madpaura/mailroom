@@ -231,11 +231,13 @@ Mail then lives in `~/.local/share/mailroom`. Update with `git pull && make inst
 
 Mailroom also comes as a normal program with its own window, for people who do not want Docker or a server. It is the same Mailroom, with the mail program running behind the window. Nobody else on the computer or the network can connect to it, so it asks for no password.
 
-**Install** the `.deb` on Ubuntu, Debian or Mint:
+**On Windows** start `mailroom-1.0.0-win-x64.exe`. It installs for the current user, needs no administrator rights, and puts Mailroom in the Start menu and on the desktop. The file is not signed, so Windows shows "Windows protected your PC": click More info, then Run anyway. To update, start the newer file. Uninstalling keeps your mail.
+
+**On Linux** install the `.deb` on Ubuntu, Debian or Mint:
 
     sudo apt install ./mailroom-1.0.0-linux-amd64.deb
 
-On other Linux systems use the `.AppImage`: make it executable and start it. Ubuntu 24.04 and newer block AppImages like this one, so take the `.deb` there.
+On other systems use the `.AppImage`: make it executable and start it. Ubuntu 24.04 and newer block AppImages like this one, so take the `.deb` there.
 
 What is different from Mailroom in a browser:
 
@@ -252,9 +254,9 @@ Mail lives in `~/.local/share/mailroom`, on Windows in `%LOCALAPPDATA%\Mailroom`
 **Build it** on Linux, with Node.js 22 or newer next to what [Build from source](#build-from-source) needs:
 
     make desktop            # .deb and .AppImage in desktop/dist
-    make desktop-windows    # needs gcc-mingw-w64-x86-64, and wine for the installer
+    make desktop-windows    # .exe; needs gcc-mingw-w64-x86-64 and wine with 32-bit support
 
-The Windows version builds but has not been tried on a Windows PC yet. It is not signed, so Windows warns before it starts.
+`npm run smoke -- <program>` in `desktop` tries out a built or installed app, on Windows too.
 
 ## Build from source
 

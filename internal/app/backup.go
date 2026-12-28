@@ -522,7 +522,7 @@ func Restore(dir, data, day string, say func(string, ...any)) error {
 		return err
 	}
 	var count int
-	if db, err := sql.Open("sqlite3", "file:"+filepath.Join(data, "mail.db")); err == nil {
+	if db, err := sql.Open("sqlite3", store.URI(filepath.Join(data, "mail.db"))); err == nil {
 		db.QueryRow(`SELECT count(*) FROM messages`).Scan(&count)
 		// Mail that was waiting that night has probably left since. Never send it twice.
 		db.Exec(`UPDATE outbox SET send_at=?, error='This came back from a backup. Check whether it was already sent before you retry.'`, int64(giveUp))

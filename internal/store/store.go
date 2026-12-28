@@ -126,7 +126,7 @@ func Open(dir string) (*Store, error) {
 		return nil, err
 	}
 	os.Chmod(dir, 0o700)
-	base := "file:" + filepath.Join(dir, "mail.db") + "?_journal_mode=WAL&_synchronous=NORMAL&_busy_timeout=30000&_temp_store=MEMORY"
+	base := URI(filepath.Join(dir, "mail.db")) + "?_journal_mode=WAL&_synchronous=NORMAL&_busy_timeout=30000&_temp_store=MEMORY"
 	w, err := sql.Open("sqlite3", base+"&_txlock=immediate&_cache_size=-131072")
 	if err != nil {
 		return nil, err

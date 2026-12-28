@@ -6,11 +6,24 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"strings"
 )
 
+// URI is how SQLite wants to hear about a file, also one on a Windows drive
+// or with a character in its path that means something in an address.
+func URI(p string) string {
+	if a, err := filepath.Abs(p); err == nil {
+		p = a
+	}
+	p = filepath.ToSlash(p)
+	if !strings.HasPrefix(p, "/") { // C:/Users
+		p = "/" + p
+	}
+	return (&url.URL{Scheme: "file", Path: p}).String()
+}
+
 func openRead(p string) (*sql.DB, error) {
-	u := url.URL{Scheme: "file", Path: p}
-	db, err := sql.Open("sqlite3", u.String()+"?mode=ro&_busy_timeout=30000&_cache_size=-32768")
+	db, err := sql.Open("sqlite3", URI(p)+"?mode=ro&_busy_timeout=30000&_cache_size=-32768")
 	if err == nil {
 		db.SetMaxOpenConns(1)
 	}
