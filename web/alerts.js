@@ -67,7 +67,9 @@ async function onDesktop(el) {
     h('h4', {}, 'Mailroom on this computer'),
     opt('Keep running when I close the window', 'Fetching mail, send later, reminders and out-of-office replies only work while Mailroom runs. Quit it from the tray icon or with Ctrl+Q.', tick(d.tray, v => set({ tray: v }))),
     d.packaged && opt('Start with the computer', 'Mailroom starts in the background when you sign in.', tick(d.login, v => set({ login: v }))),
-    d.packaged && opt('Open e-mail links with Mailroom', 'Clicking an address on a web page starts a message here.', tick(d.mailto, v => set({ mailto: v }))),
+    d.packaged && (d.system === 'win32'
+      ? opt('Open e-mail links with Mailroom', d.mailto ? 'Mailroom is the default. Clicking an address on a web page starts a message here.' : 'Opens the Windows settings, where you choose Mailroom for MAILTO.', h('button.btn', { type: 'button', onclick: () => set({ mailto: true }) }, 'Choose…'))
+      : opt('Open e-mail links with Mailroom', 'Clicking an address on a web page starts a message here.', tick(d.mailto, v => set({ mailto: v })))),
     h('h4', {}, 'Where your mail is'),
     opt('Mail folder', d.data, h('button.btn', { type: 'button', onclick: () => desktop.mailFolder().catch(oops) }, 'Change…')),
     h('p.note', {}, 'Your mail is not moved. To take it to another disk, quit Mailroom, copy the folder there and then choose the copy.'),

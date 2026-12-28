@@ -3,6 +3,7 @@ const { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, screen, s
 const fs = require('fs'), os = require('os'), path = require('path');
 const { Backend } = require('./backend');
 const { Config } = require('./config');
+const mailto = require('./mailto');
 
 const win32 = process.platform === 'win32', mac = process.platform === 'darwin', linux = !win32 && !mac;
 const testing = process.env.MAILROOM_PROFILE; // a separate profile, so a test never touches real mail
@@ -237,13 +238,14 @@ function main() {
 
   // ---- what the page may ask for ----
   const answer = (name, f) => ipcMain.handle(name, (e, ...a) => { if (e.senderFrame !== win?.webContents.mainFrame || !ours(e.senderFrame.url)) throw new Error('not allowed'); return f(...a); });
-  const state = () => ({ notify: config.v.notify, tray: config.v.tray, login: startsAtLogin(), mailto: app.isDefaultProtocolClient('mailto'), data: config.v.data, packaged: app.isPackaged, version: app.getVersion() });
+  const state = async () => ({ system: process.platform, notify: config.v.notify, tray: config.v.tray, login: startsAtLogin(), mailto: win32 ? await mailto.chosen() : app.isDefaultProtocolClient('mailto'), data: config.v.data, packaged: app.isPackaged, version: app.getVersion() });
   answer('state', state);
-  answer('set', c => {
+  answer('set', async c => {
     if (typeof c.notify === 'boolean') config.set({ notify: c.notify });
     if (typeof c.tray === 'boolean') { config.set({ tray: c.tray }); makeTray(); }
     if (typeof c.login === 'boolean') startAtLogin(c.login);
-    if (typeof c.mailto === 'boolean') c.mailto ? app.setAsDefaultProtocolClient('mailto') : app.removeAsDefaultProtocolClient('mailto');
+    if (typeof c.mailto === 'boolean' && win32) { await mailto.register(process.execPath); shell.openExternal('ms-settings:defaultapps?registeredAppUser=Mailroom'); }
+    else if (typeof c.mailto === 'boolean') c.mailto ? app.setAsDefaultProtocolClient('mailto') : app.removeAsDefaultProtocolClient('mailto');
     if (c.notify === true) notify({ title: 'Alerts work', body: 'This is what Mailroom looks like when it calls.', tag: 'test' });
     return state();
   });

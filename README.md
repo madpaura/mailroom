@@ -16,7 +16,7 @@ You need git and Docker with the compose plugin ([how to install Docker](https:/
 
 `passwd` asks you to choose the sign-in password. Mailroom will not start without one. Then open `https://<address of the Linux computer>:8420`; `hostname -I` shows the address. Your browser warns once about the certificate, because Mailroom made it itself.
 
-The repository is private, so git asks you to sign in to GitHub. `gh auth login` is the easiest way. The first build takes a few minutes because it compiles SQLite.
+The first build takes a few minutes because it compiles SQLite.
 
 Your mail lives in `data`, outside the container, and Mailroom reads PST files from `pst`. To keep them on another disk, change the paths in `.env` before the first start and create those folders yourself. If `id -u` does not print 1000, put your own numbers in `.env` too; otherwise Mailroom cannot write to `data`.
 
@@ -214,7 +214,7 @@ You need git, make, a C compiler and Go 1.21 or newer (it downloads the exact Go
     cd mailroom
     make install
 
-The repository is private, so git asks you to sign in to GitHub. `gh auth login` is the easiest way. The first build takes a few minutes because it compiles SQLite.
+The first build takes a few minutes because it compiles SQLite.
 
 `make install` builds the program and runs `install.sh`, which copies it to `~/.local/bin`, starts it, and starts it again whenever the computer boots. If you were given `mailroom-linux-x64.tar.gz`, there is nothing to build: unpack it and run `./install.sh`.
 

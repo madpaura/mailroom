@@ -15,12 +15,14 @@
   "scripts": {
     "start": "electron .",
     "dist:linux": "electron-builder --linux --x64",
-    "dist:windows": "electron-builder --win --x64"
+    "dist:windows": "electron-builder --win --x64",
+    "smoke": "node test/smoke.js"
   },
   "build": {
     "appId": "io.github.madpaura.mailroom",
     "files": [
       "*.js",
+      "!test",
       "wait.html",
       "icons/*"
     ],
@@ -55,7 +57,9 @@
         }
       ]
     },
-    "deb": { "compression": "xz" },
+    "deb": {
+      "compression": "xz"
+    },
     "win": {
       "target": [
         "nsis"
@@ -76,6 +80,7 @@
   },
   "devDependencies": {
     "electron": "45.8.2",
-    "electron-builder": "26.18.0"
+    "electron-builder": "26.18.0",
+    "playwright-core": "1.66.1"
   }
 }
