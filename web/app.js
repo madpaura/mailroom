@@ -1,5 +1,5 @@
 // The shell: navigation, message list, search, shortcuts and live updates.
-import { h, icon, btn, $, api, when, whenLong, num, avatar, toast, oops, menu, closeMenu, dialog, ask, sure, debounce, mark, fill } from './util.js';
+import { desktop, h, icon, btn, $, api, when, whenLong, num, avatar, toast, oops, menu, closeMenu, dialog, ask, sure, debounce, mark, fill } from './util.js';
 import { showConv, clearReader, forget, prefetch, readerKey, refreshConv } from './reader.js';
 import { compose, composeFrom, composeWith } from './composer.js';
 import { start as startAlerts, showNote, badge } from './alerts.js';
@@ -544,6 +544,9 @@ function arrive() {
   const p = new URLSearchParams(location.search);
   if (![...p].length) return;
   history.replaceState(null, '', location.pathname + location.hash);
+  bring(p);
+}
+function bring(p) {
   const text = t => t.split(/\r?\n/).map(l => `<div>${l.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]) || '<br>'}</div>`).join('');
   const people = v => (v || '').split(/[,;]/).map(x => ({ name: '', email: x.trim() })).filter(x => x.email);
   if (p.get('mailto')) {
@@ -552,6 +555,11 @@ function arrive() {
     composeWith({ to: [...people(who), ...people(get('to')), ...people(get('cc')).map(x => ({ ...x, type: 'cc' })), ...people(get('bcc')).map(x => ({ ...x, type: 'bcc' }))].map(x => ({ type: 'to', ...x })), subject: get('subject') }, text(get('body')));
   } else if (p.get('text') || p.get('link') || p.get('title')) composeWith({ subject: p.get('title') || '' }, text([p.get('text'), p.get('link')].filter(Boolean).join('\n')));
   else if (p.get('compose')) compose();
+}
+// The desktop app hands over links and clicks on its notifications.
+function fromDesktop() {
+  desktop?.onOpen(o => o.go ? goTo(o.go) : bring(new URLSearchParams(o)));
+  desktop?.ready();
 }
 function route() {
   const [, a, ...b] = location.hash.split('/'), rest = b.join('/');
@@ -618,4 +626,4 @@ function live() {
 
 // Start with the look of the last visit, so nothing changes under the eyes while mail loads.
 try { S.set = { ...DEF, ...JSON.parse(localStorage.getItem('look')) }; look(); } catch { }
-load().then(() => { shell(); look(); drawNav(); measure(); route(); live(); arrive(); startAlerts(); restore(); }).catch(e => { if (e.message !== 'signed out') $('#app').replaceChildren(h('div.boot', {}, 'Mailroom could not start: ' + e.message)); });
+load().then(() => { shell(); look(); drawNav(); measure(); route(); live(); arrive(); fromDesktop(); startAlerts(); restore(); }).catch(e => { if (e.message !== 'signed out') $('#app').replaceChildren(h('div.boot', {}, 'Mailroom could not start: ' + e.message)); });

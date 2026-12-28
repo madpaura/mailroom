@@ -1,5 +1,6 @@
 // Small helpers shared by every part of the interface.
 import { FLUENT } from './fluent.js';
+export const desktop = window.desktop; // only there in the desktop app
 // The folder this page is served from: / or a sub-path such as /mail/.
 export const BASE = new URL('.', location.href).pathname;
 const P = {

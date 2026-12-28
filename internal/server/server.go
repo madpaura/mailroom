@@ -3,6 +3,7 @@ package server
 
 import (
 	"crypto/rand"
+	"crypto/subtle"
 	"database/sql"
 	"embed"
 	"encoding/hex"
@@ -40,6 +41,7 @@ type Server struct {
 	Version string
 	Secure  bool   // served over https
 	Base    string // sub-path behind a reverse proxy, such as /mail; empty for none
+	Token   string // set when the desktop app runs us: every request must carry it, and no password is asked
 
 	mu       sync.Mutex
 	failures int
@@ -234,6 +236,15 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			http.Error(w, "missing header", 403)
 			return
 		}
+		if s.Token != "" {
+			// Other programs and users on this computer can reach the port too.
+			if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Mailroom-Desktop")), []byte(s.Token)) != 1 || !loopbackHost(r.Host) {
+				http.Error(w, "Open Mailroom from its own window.", 403)
+				return
+			}
+			next.ServeHTTP(w, r)
+			return
+		}
 		hash := s.S.Setting("password")
 		if hash == "" {
 			// No password is only acceptable for this computer itself. Checking
@@ -378,7 +389,7 @@ func (s *Server) boot(w http.ResponseWriter, r *http.Request) (any, error) {
 		set = "{}"
 	}
 	return map[string]any{"folders": fs, "labels": labels, "accounts": acc, "rules": s.A.Rules(), "jobs": s.A.Jobs(), "exports": s.A.Exports(), "backup": s.A.Backup(), "filesLeft": s.A.FilesLeft(), "tasksDue": s.A.TasksDue(), "away": s.A.AwayNow(), "templates": s.A.Templates(), "ai": s.A.AISettings(),
-		"settings": json.RawMessage(set), "version": s.Version, "password": s.S.Setting("password") != ""}, nil
+		"settings": json.RawMessage(set), "version": s.Version, "password": s.Token == "" && s.S.Setting("password") != ""}, nil
 }
 
 func (s *Server) grouped() bool {

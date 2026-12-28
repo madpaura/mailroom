@@ -1,5 +1,5 @@
 // New mail alerts through the browser's push service, and Mailroom as an app.
-import { h, icon, $, api, whenLong, toast, oops, add as put } from './util.js';
+import { desktop, h, icon, $, api, whenLong, toast, oops, add as put } from './util.js';
 import { S, goTo } from './app.js';
 import { opt, pick, tick, again } from './settings.js';
 
@@ -11,6 +11,7 @@ addEventListener('appinstalled', () => { install = null; redraw(); });
 const redraw = () => $('.sbody[data-tab=alerts]') && again();
 
 export async function start() {
+  if (desktop) return badge();
   if (navigator.setAppBadge) badge();
   if (!('serviceWorker' in navigator)) { problem = isSecureContext ? 'old' : 'http'; return; }
   try { reg = await navigator.serviceWorker.register('sw.js'); } catch { problem = 'cert'; }
@@ -18,11 +19,13 @@ export async function start() {
 }
 export function badge() {
   const n = S.boot.folders.find(f => f.id === 1)?.unread || 0;
+  if (desktop) return desktop.badge(n);
   (n ? navigator.setAppBadge?.(n) : navigator.clearAppBadge?.())?.catch(() => { });
 }
 const inTab = () => localStorage.getItem('tabAlerts') === '1';
 // showNote is for open windows. Mail announces itself in the list, other things get a line on the screen.
 export function showNote(n) {
+  if (desktop) return; // it shows its own
   const seen = document.visibilityState === 'visible' && document.hasFocus();
   if (!n.quiet) toast(n.title + (n.body ? '. ' + n.body.split('\n')[0] : '.'), n.url && 'Open', () => goTo(n.url), 20000);
   if (seen || !inTab() || Notification.permission !== 'granted') return;
@@ -52,7 +55,30 @@ async function turnOn(key) {
 }
 async function turnOff(id) { await (await reg.pushManager.getSubscription())?.unsubscribe(); await api('alerts', { do: 'remove', id }); }
 
+// The desktop app shows notifications itself, so there is no browser to sign up.
+async function onDesktop(el) {
+  let a, d; try { [a, d] = await Promise.all([api('alerts'), desktop.state()]); } catch (e) { return oops(e); }
+  if (el.dataset.tab !== 'alerts') return;
+  const set = c => desktop.set(c).then(x => { Object.assign(d, x); }).catch(oops);
+  const save = p => api('alerts', { do: 'save', ...a.set, ...p }).then(() => { Object.assign(a.set, p); }).catch(oops);
+  put(el, h('h3', {}, 'Alerts and app'),
+    opt('Alerts on this computer', 'New mail and reminders show up here while Mailroom is running.', tick(d.notify, v => set({ notify: v }))),
+    mailOpts(a.set, save),
+    h('h4', {}, 'Mailroom on this computer'),
+    opt('Keep running when I close the window', 'Fetching mail, send later, reminders and out-of-office replies only work while Mailroom runs. Quit it from the tray icon or with Ctrl+Q.', tick(d.tray, v => set({ tray: v }))),
+    d.packaged && opt('Start with the computer', 'Mailroom starts in the background when you sign in.', tick(d.login, v => set({ login: v }))),
+    d.packaged && opt('Open e-mail links with Mailroom', 'Clicking an address on a web page starts a message here.', tick(d.mailto, v => set({ mailto: v }))),
+    h('h4', {}, 'Where your mail is'),
+    opt('Mail folder', d.data, h('button.btn', { type: 'button', onclick: () => desktop.mailFolder().catch(oops) }, 'Change…')),
+    h('p.note', {}, 'Your mail is not moved. To take it to another disk, quit Mailroom, copy the folder there and then choose the copy.'),
+    h('p.note', {}, 'Mailroom ' + d.version));
+}
+const mailOpts = (s, set) => [
+  opt('Tell me about', 'Only mail that arrives in the Inbox. Mail that a rule files elsewhere stays quiet.', pick(s.mail, [['all', 'All new mail'], ['known', 'People I have written to'], ['off', 'No new mail']], v => set({ mail: v }))),
+  opt('Show sender and subject', 'Turn this off if others can see your screen.', tick(s.preview, v => set({ preview: v })))];
+
 export async function alerts(el) {
+  if (desktop) return onDesktop(el);
   const sub = await reg?.pushManager?.getSubscription().catch(() => null);
   let a; try { a = await api('alerts?endpoint=' + encodeURIComponent(sub?.endpoint || '')); } catch (e) { return oops(e); }
   if (el.dataset.tab !== 'alerts') return;
@@ -70,8 +96,7 @@ export async function alerts(el) {
       'Notification' in window && isSecureContext && !android && !ios && opt('Alerts while Mailroom is open', 'Works in this browser as long as Mailroom is open in a tab or window.', tick(inTab(), go(async () => { if (inTab()) localStorage.removeItem('tabAlerts'); else if (await allow()) localStorage.setItem('tabAlerts', '1'); })))];
   }
   put(el, h('h3', {}, 'Alerts and app'), here,
-    opt('Tell me about', 'Only mail that arrives in the Inbox. Mail that a rule files elsewhere stays quiet.', pick(a.set.mail, [['all', 'All new mail'], ['known', 'People I have written to'], ['off', 'No new mail']], v => set({ mail: v }))),
-    opt('Show sender and subject', 'Turn this off if others can see your screen.', tick(a.set.preview, v => set({ preview: v }))),
+    mailOpts(a.set, set),
     a.devices.length > 0 && [h('h4', {}, 'Devices with alerts'), h('div.items', {}, a.devices.map(d => h('div.item', {}, icon(/android|iphone|ipad/i.test(d.name) || !/ on (Windows|Mac|Linux)/.test(d.name) ? 'phone' : 'all', 18), h('div.grow', {}, h('b', {}, d.name + (d.id === a.me ? ' (this device)' : '')), h('p' + (d.error ? '.bad' : ''), {}, d.error ? 'Last alert failed: ' + d.error : 'Since ' + whenLong(d.added))),
       h('button.btn', { type: 'button', onclick: go(() => api('alerts', { do: 'test', id: d.id }).then(() => toast('Test sent.'))) }, 'Test'), h('button.btn', { type: 'button', onclick: go(() => d.id === a.me ? turnOff(d.id) : api('alerts', { do: 'remove', id: d.id })) }, 'Remove'))))],
     h('h4', {}, 'Mailroom as an app'),

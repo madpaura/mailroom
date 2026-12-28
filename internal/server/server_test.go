@@ -75,3 +75,33 @@ func TestSubPath(t *testing.T) {
 		}
 	}
 }
+
+func TestDesktopToken(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	a, err := app.New(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.SetSetting("password", "x") // left over from a server; the desktop app must not ask for it
+	h := (&Server{A: a, S: st, Web: embed.FS{}, Token: "secret"}).Handler()
+	for _, c := range []struct {
+		host, token string
+		want        int
+	}{{"127.0.0.1:1", "secret", 200}, {"127.0.0.1:1", "", 403}, {"127.0.0.1:1", "wrong", 403}, {"evil.example", "secret", 403}} {
+		r := httptest.NewRequest("GET", "/api/boot", nil)
+		r.Host = c.host
+		r.Header.Set("X-Mailroom-Desktop", c.token)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != c.want {
+			t.Errorf("%s with %q: %d, want %d", c.host, c.token, w.Code, c.want)
+		}
+		if c.want == 200 && !strings.Contains(w.Body.String(), `"password":false`) {
+			t.Error("the desktop app must not show password settings")
+		}
+	}
+}

@@ -15,10 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
-
-	"golang.org/x/sys/unix"
 
 	"mailroom/internal/store"
 )
@@ -68,11 +65,6 @@ func (a *App) Backup() Backup {
 	return b
 }
 
-func sameDisk(x, y string) bool {
-	var p, q syscall.Stat_t
-	return syscall.Stat(x, &p) == nil && syscall.Stat(y, &q) == nil && p.Dev == q.Dev
-}
-
 func (a *App) saveBackup(b Backup) {
 	b.Running, b.Step, b.Percent, b.SameDisk = false, "", 0, false
 	j, _ := json.Marshal(b)
@@ -97,7 +89,7 @@ func (a *App) SetBackup(on bool, dir, at string, keep int) error {
 		if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 			return fmt.Errorf("There is no folder %s on the Mailroom computer.", dir)
 		}
-		if r, err := filepath.Rel(a.S.Dir, dir); err == nil && r != ".." && !strings.HasPrefix(r, "../") {
+		if r, err := filepath.Rel(a.S.Dir, dir); err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator)) {
 			return errors.New("That is inside Mailroom's own data folder. Choose a folder on another disk.")
 		}
 		if err := os.WriteFile(filepath.Join(dir, backupMark), []byte("Mailroom keeps backups in this folder.\n"), 0o600); err != nil {
@@ -378,12 +370,8 @@ func (a *App) backup(ctx context.Context, b Backup, now time.Time) (int64, error
 	if err := os.Rename(tmp, final); err != nil {
 		return 0, err
 	}
-	if d, err := os.Open(b.Dir); err == nil {
-		err = unix.Syncfs(int(d.Fd())) // on the disk for real, not only in memory
-		d.Close()
-		if err != nil {
-			return 0, fmt.Errorf("The backup disk reported an error: %w", err)
-		}
+	if err := syncDisk(b.Dir); err != nil {
+		return 0, fmt.Errorf("The backup disk reported an error: %w", err)
 	}
 	a.backupStep("Tidying up", 0, 0)
 	if err := pruneBackup(ctx, b.Dir, b.Keep, have, live); err != nil {

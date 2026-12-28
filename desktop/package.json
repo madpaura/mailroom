@@ -1,0 +1,81 @@
+{
+  "name": "mailroom",
+  "productName": "Mailroom",
+  "version": "1.0.0",
+  "description": "A fast personal mail client",
+  "homepage": "https://github.com/madpaura/mailroom",
+  "author": {
+    "name": "madpaura",
+    "email": "madpaura@users.noreply.github.com"
+  },
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "main.js",
+  "desktopName": "mailroom.desktop",
+  "scripts": {
+    "start": "electron .",
+    "dist:linux": "electron-builder --linux --x64",
+    "dist:windows": "electron-builder --win --x64"
+  },
+  "build": {
+    "appId": "io.github.madpaura.mailroom",
+    "files": [
+      "*.js",
+      "wait.html",
+      "icons/*"
+    ],
+    "directories": {
+      "buildResources": "icons",
+      "output": "dist"
+    },
+    "artifactName": "mailroom-${version}-${os}-${arch}.${ext}",
+    "publish": null,
+    "npmRebuild": false,
+    "electronLanguages": [
+      "en-US"
+    ],
+    "protocols": {
+      "name": "E-mail address",
+      "schemes": [
+        "mailto"
+      ]
+    },
+    "linux": {
+      "target": [
+        "deb",
+        "AppImage"
+      ],
+      "category": "Network;Email",
+      "synopsis": "A fast personal mail client",
+      "icon": "icons/icon.png",
+      "extraResources": [
+        {
+          "from": "bin/linux/mailroom",
+          "to": "bin/mailroom"
+        }
+      ]
+    },
+    "deb": { "compression": "xz" },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "icons/icon.png",
+      "extraResources": [
+        {
+          "from": "bin/windows/mailroom.exe",
+          "to": "bin/mailroom.exe"
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "deleteAppDataOnUninstall": false
+    }
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  }
+}

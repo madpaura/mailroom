@@ -3,3 +3,6 @@
 /pst/
 /backup/
 /.env
+/desktop/node_modules/
+/desktop/bin/
+/desktop/dist/

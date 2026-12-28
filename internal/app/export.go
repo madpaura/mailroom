@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"mailroom/internal/mimex"
@@ -169,14 +168,6 @@ func (a *App) outlookPaths() (map[int64][]string, error) {
 		out[id] = path
 	}
 	return out, rs.Err()
-}
-
-func freeSpace(dir string) int64 {
-	var st syscall.Statfs_t
-	if syscall.Statfs(dir, &st) != nil {
-		return 1 << 62
-	}
-	return int64(st.Bavail) * int64(st.Bsize)
 }
 
 var errCancelled = errors.New("cancelled")

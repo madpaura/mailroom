@@ -1,6 +1,6 @@
 # Mailroom
 
-A personal mail client that runs on your Linux computer and opens in any browser.
+A personal mail client that runs on your Linux computer and opens in any browser, or as a [desktop app](#the-desktop-app).
 
 ## Set up with Docker
 
@@ -226,6 +226,35 @@ Mail then lives in `~/.local/share/mailroom`. Update with `git pull && make inst
 
     systemctl --user disable --now mailroom
     rm ~/.local/bin/mailroom ~/.config/systemd/user/mailroom.service
+
+## The desktop app
+
+Mailroom also comes as a normal program with its own window, for people who do not want Docker or a server. It is the same Mailroom, with the mail program running behind the window. Nobody else on the computer or the network can connect to it, so it asks for no password.
+
+**Install** the `.deb` on Ubuntu, Debian or Mint:
+
+    sudo apt install ./mailroom-1.0.0-linux-amd64.deb
+
+On other Linux systems use the `.AppImage`: make it executable and start it. Ubuntu 24.04 and newer block AppImages like this one, so take the `.deb` there.
+
+What is different from Mailroom in a browser:
+
+- **PST files** are read where they are. There is no upload and no second copy.
+- **Alerts** are notifications of your desktop and are on from the start.
+- **Closing the window** leaves Mailroom running, because it can only fetch mail and send later while it runs. Quit it from the tray icon or with Ctrl+Q. Some desktops, such as GNOME without an extension, show no tray icon; start Mailroom again to get the window back.
+- Settings, Alerts and app has starting with the computer, opening e-mail links and the **mail folder**. Settings, Backups can restore a backup.
+- The spell checker downloads its dictionary from Google the first time.
+
+Mail lives in `~/.local/share/mailroom`, on Windows in `%LOCALAPPDATA%\Mailroom`. That is also the folder of Mailroom [without Docker](#run-it-without-docker). Only one of the two can use it at a time, so stop the other one first: `systemctl --user disable --now mailroom`.
+
+**Bring your mail from Docker**: stop it with `docker compose down`, then choose its `data` folder under Settings, Alerts and app, Mail folder. Do not run both on one folder. If they run on different computers, make a backup in one and restore it in the other.
+
+**Build it** on Linux, with Node.js 22 or newer next to what [Build from source](#build-from-source) needs:
+
+    make desktop            # .deb and .AppImage in desktop/dist
+    make desktop-windows    # needs gcc-mingw-w64-x86-64, and wine for the installer
+
+The Windows version builds but has not been tried on a Windows PC yet. It is not signed, so Windows warns before it starts.
 
 ## Build from source
 

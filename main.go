@@ -15,6 +15,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"math/big"
@@ -46,6 +47,7 @@ func main() {
 	useTLS := flag.Bool("tls", false, "serve https with a self-signed certificate")
 	basePath := flag.String("base", "", "sub-path when served through a reverse proxy, for example /mail")
 	backup := flag.String("backup", "", "folder to offer for backups")
+	desktop := flag.Bool("desktop", false, "started by the desktop app: read a secret from standard input, serve only whoever knows it, and stop when the input closes")
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: mailroom [flags]                  start\n       mailroom [flags] passwd           set the sign-in password\n       mailroom [flags] restore [day]    bring back a backup from the -backup folder; the newest, or a day such as 2026-12-23")
 		flag.PrintDefaults()
@@ -71,6 +73,12 @@ func main() {
 			log.Fatal(err)
 		}
 		return
+	}
+	var token string
+	if *desktop {
+		if token, err = readToken(os.Stdin); err != nil {
+			log.Fatal(err)
+		}
 	}
 	s, err := store.Open(*data)
 	if err != nil {
@@ -101,7 +109,7 @@ func main() {
 		log.Fatal(err)
 	}
 	a.BackupDir = *backup
-	h := &server.Server{A: a, S: s, Web: web, Version: version(), Secure: *useTLS, Base: base}
+	h := &server.Server{A: a, S: s, Web: web, Version: version(), Secure: *useTLS, Base: base, Token: token}
 	srv := &http.Server{Addr: *listen, Handler: h.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	ln, err := net.Listen("tcp", *listen)
 	if err != nil {
@@ -110,6 +118,13 @@ func main() {
 	a.Start()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if *desktop {
+		go func() { // the app closes our input to stop us, and so does the system if the app crashes
+			io.Copy(io.Discard, os.Stdin)
+			stop()
+		}()
+		fmt.Printf("READY %s\n", ln.Addr())
+	}
 	go func() {
 		<-ctx.Done()
 		c, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -133,13 +148,31 @@ func main() {
 	}
 }
 
+// readToken reads the first line without taking anything after it.
+func readToken(r io.Reader) (string, error) {
+	var t []byte
+	for b := make([]byte, 1); len(t) < 200; t = append(t, b[0]) {
+		if _, err := io.ReadFull(r, b); err != nil {
+			return "", errors.New("the desktop app did not send its secret")
+		}
+		if b[0] == '\n' {
+			break
+		}
+	}
+	if len(t) < 32 {
+		return "", errors.New("the secret of the desktop app is too short")
+	}
+	return string(t), nil
+}
+
 // lockData keeps two copies of the program from using one data folder.
 func lockData(data string) (*os.File, error) {
 	f, err := os.OpenFile(filepath.Join(data, "lock"), os.O_CREATE|os.O_RDWR, 0o600)
-	if err == nil {
-		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	if err != nil {
+		return nil, err
 	}
-	if errors.Is(err, syscall.EWOULDBLOCK) {
+	taken, err := lockFile(f)
+	if taken {
 		err = errors.New("Mailroom is already running with this data folder. Stop it first.")
 	}
 	return f, err

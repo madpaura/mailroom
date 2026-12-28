@@ -1,5 +1,5 @@
 // Settings: look and feel, accounts, rules, Outlook import, labels.
-import { h, icon, btn, $, api, num, size, whenLong, toast, oops, dialog, sure, ask, fill, add as put } from './util.js';
+import { desktop, h, icon, btn, $, api, num, size, whenLong, toast, oops, dialog, sure, ask, fill, add as put } from './util.js';
 import { alerts } from './alerts.js';
 import { templates, away } from './texts.js';
 import { themes } from './skins.js';
@@ -110,6 +110,7 @@ function accountForm(el, a) {
 }
 
 // ---- AI ----
+const LOCAL = desktop ? 'http://localhost' : 'http://host.docker.internal'; // a container reaches its computer by this name
 const SERVICES = {
   anthropic: { t: 'Claude (Anthropic)', kind: 'anthropic', url: 'https://api.anthropic.com/v1', get: 'https://platform.claude.com/settings/keys' },
   openai: { t: 'ChatGPT models (OpenAI)', kind: 'openai', url: 'https://api.openai.com/v1', get: 'https://platform.openai.com/api-keys' },
@@ -118,8 +119,8 @@ const SERVICES = {
   deepseek: { t: 'DeepSeek', url: 'https://api.deepseek.com/v1', get: 'https://platform.deepseek.com/api_keys' },
   groq: { t: 'Groq', url: 'https://api.groq.com/openai/v1', get: 'https://console.groq.com/keys' },
   openrouter: { t: 'OpenRouter (many models)', url: 'https://openrouter.ai/api/v1', get: 'https://openrouter.ai/settings/keys' },
-  ollama: { t: 'Ollama, on this computer', url: 'http://host.docker.internal:11434/v1', own: true, note: 'Your mail stays on your computer. The README explains the two Ollama settings this needs. Without Docker, use http://localhost:11434/v1.' },
-  lmstudio: { t: 'LM Studio, on this computer', url: 'http://host.docker.internal:1234/v1', own: true, note: 'Your mail stays on your computer. Start the server in LM Studio and let it serve on the local network. Without Docker, use http://localhost:1234/v1.' },
+  ollama: { t: 'Ollama, on this computer', url: LOCAL + ':11434/v1', own: true, note: 'Your mail stays on your computer. ' + (desktop ? 'Install Ollama and start it first.' : 'The README explains the two Ollama settings this needs. Without Docker, use http://localhost:11434/v1.') },
+  lmstudio: { t: 'LM Studio, on this computer', url: LOCAL + ':1234/v1', own: true, note: 'Your mail stays on your computer. Start the server in LM Studio' + (desktop ? '.' : ' and let it serve on the local network. Without Docker, use http://localhost:1234/v1.') },
   other: { t: 'Other', url: '', own: true, note: 'Any service with an OpenAI-compatible address will do. Its documentation calls this the base URL.' },
 };
 const KINDS = [['chat', 'OpenAI-compatible (chat completions)'], ['openai', 'OpenAI Responses'], ['anthropic', 'Anthropic Messages']];
@@ -199,7 +200,8 @@ function backup(el) {
   bakEl = h('div');
   put(el, h('h3', {}, 'Backups'), h('p.lead', {}, 'Every night Mailroom copies all mail, attachments and settings to a folder of your choice. Only new attachments are copied each time.'),
     opt('Back up every night', 'If the computer was off, the backup runs when it is back on.', on),
-    opt('Folder on the Mailroom computer', b.dir === '/backup' ? 'This is the folder set with MAILROOM_BACKUP in your .env file.' : 'Best on another disk, so a broken disk does not take the backup with it.', h('input', { value: f.dir, 'aria-label': 'Backup folder', placeholder: '/mnt/backup/mailroom', spellcheck: 'false', onchange: e => { f.dir = e.target.value; save(); } })),
+    opt(desktop ? 'Folder' : 'Folder on the Mailroom computer', b.dir === '/backup' ? 'This is the folder set with MAILROOM_BACKUP in your .env file.' : 'Best on another disk, so a broken disk does not take the backup with it.', desktop ? h('div.row2', {}, h('span', {}, f.dir || 'None yet'), h('button.btn', { type: 'button', onclick: async () => { const d = await desktop.pickFolder().catch(oops), was = f.dir; if (!d) return; f.dir = d; if (await save()) tab('backup'); else f.dir = was; } }, 'Choose…'))
+        : h('input', { value: f.dir, 'aria-label': 'Backup folder', placeholder: '/mnt/backup/mailroom', spellcheck: 'false', onchange: e => { f.dir = e.target.value; save(); } })),
     opt('Time', '', h('input', { type: 'time', value: f.at, 'aria-label': 'Time', onchange: e => { f.at = e.target.value; save(); } })),
     opt('Keep', 'Older nights are removed. Each night takes as much space as the database; attachments are stored once.', pick(f.keep, [[1, 'the last night'], [3, '3 nights'], [7, '7 nights'], [14, '14 nights'], [30, '30 nights']], v => { f.keep = +v; save(); })), bakEl);
   drawBackup();
@@ -209,7 +211,8 @@ function drawBackup() {
   fill(bakEl, h('div.item.col', {}, h('div.row2', {}, h('b.grow', {}, b.running ? (b.step || 'Starting') + '…' : b.done ? 'Last backup ' + whenLong(b.done) : 'No backup yet'), h('button.btn' + (b.done || b.running ? '' : '.primary'), { type: 'button', disabled: !b.dir, onclick: () => go(b.running ? 'cancel' : 'run') }, b.running ? 'Cancel' : 'Back up now')),
     b.running && h('progress', b.percent ? { max: 100, value: b.percent } : {}), !b.running && b.size > 0 && h('p', {}, 'The backup folder holds ' + size(b.size) + '.'), !b.running && b.error && h('p.bad', {}, b.error)),
     b.sameDisk && h('p.note', {}, 'This folder is on the same disk as your mail. It protects against mistakes, but not against a broken disk.'),
-    h('p.note', {}, 'The README explains how to bring a backup back. The folder contains your mail unencrypted, so keep it somewhere safe.'));
+    desktop && opt('Bring a backup back', 'Replaces the mail in Mailroom with the newest backup from a folder. Also works with a backup from another computer.', h('button.btn', { type: 'button', onclick: () => desktop.restore().catch(oops) }, 'Restore…')),
+    h('p.note', {}, (desktop ? '' : 'The README explains how to bring a backup back. ') + 'The folder contains your mail unencrypted, so keep it somewhere safe.'));
 }
 
 // ---- labels ----
@@ -226,7 +229,7 @@ let jobsEl, upsEl, expEl, merge = true, dedupe = true, onlyCal = false, from = '
 export function jobsChanged() { if (jobsEl?.isConnected) { drawJobs(); drawExports(); } }
 function importer(el) {
   const file = h('input', { type: 'file', multiple: true, accept: '.pst,.ost', hidden: true, onchange: () => { add([...file.files]); file.value = ''; } });
-  const zone = h('div.zone', { ondragover: e => { e.preventDefault(); zone.classList.add('drop'); }, ondragleave: () => zone.classList.remove('drop'), ondrop: e => { e.preventDefault(); zone.classList.remove('drop'); add([...e.dataTransfer.files]); } }, icon('upload', 32), h('p', {}, 'Drop .pst or .ost files here'), h('div', {}, h('button.btn.primary', { type: 'button', onclick: () => file.click() }, 'Upload from this computer'), h('button.btn', { type: 'button', onclick: () => browse('') }, 'Choose on the Mailroom computer')), file);
+  const zone = h('div.zone', { ondragover: e => { e.preventDefault(); zone.classList.add('drop'); }, ondragleave: () => zone.classList.remove('drop'), ondrop: e => { e.preventDefault(); zone.classList.remove('drop'); add([...e.dataTransfer.files]); } }, icon('upload', 32), h('p', {}, 'Drop .pst or .ost files here'), h('div', {}, h('button.btn.primary', { type: 'button', onclick: () => desktop ? desktop.pickFiles().then(addPaths).catch(oops) : file.click() }, desktop ? 'Choose files' : 'Upload from this computer'), !desktop && h('button.btn', { type: 'button', onclick: () => browse('') }, 'Choose on the Mailroom computer')), file);
   jobsEl = h('div'); upsEl = h('div'); expEl = h('div');
   put(el, h('h3', {}, 'Import Outlook files'), h('p.lead', {}, 'Close Outlook before you start. Your files are only read, never changed. Importing the same file twice adds nothing twice.'), zone,
     opt('Combine with my folders', 'Inbox goes into Inbox, Sent Items into Sent, and so on. When off, each file keeps its own top folder.', tick(merge, v => { merge = v; })),
@@ -261,7 +264,10 @@ function drawExports() {
     ...files.map(f => h('div.item', {}, h('div.grow', {}, h('b', {}, f.name), h('p', {}, size(f.size))), h('a.btn', { href: 'api/export/file?name=' + encodeURIComponent(f.name), download: f.name }, 'Download'), btn('trash', 'Delete this file', async () => { if (await sure('Delete this export?', 'Your mail is not affected.', 'Delete file')) send({ remove: f.name }); }))),
     files.length > 0 && h('p.note', {}, 'In Outlook: File, Open & Export, Open Outlook Data File. These files take up space until you delete them here.')].filter(Boolean));
 }
+// The desktop app reads files where they are, so there is nothing to upload.
+async function addPaths(paths) { try { for (const path of paths) await api('import', { path, merge, dedupe, onlyCal }); } catch (e) { oops(e); } }
 function add(files) {
+  if (desktop) return addPaths(files.filter(f => /\.(pst|ost)$/i.test(f.name) || toast(f.name + ' is not an Outlook data file.')).map(f => desktop.pathOf(f)));
   for (const f of files) { if (!/\.(pst|ost)$/i.test(f.name)) { toast(f.name + ' is not an Outlook data file.'); continue; } if (!ups.has(f.name)) ups.set(f.name, { file: f, have: 0, state: 'wait', merge, dedupe, onlyCal }); }
   drawUps(); pump();
 }
